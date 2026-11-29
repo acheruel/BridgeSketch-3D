@@ -57,8 +57,24 @@ export function streetLightGeometry() {
   // Flat LED head, slightly tilted up at the tip, and its lens underneath.
   const head = new T.BoxGeometry(0.78, 0.11, 0.32).rotateZ(0.06).translate(ARM_REACH + 0.25, H - 0.02, 0),
     lens = new T.BoxGeometry(0.6, 0.02, 0.24).rotateZ(0.06).translate(ARM_REACH + 0.27, H - 0.085, 0);
-  streetLightKit = { metal, head, lens, tip: [ARM_REACH + 0.27, H - 0.1] };
+  streetLightKit = { metal, head, lens, tip: [ARM_REACH + 0.27, H - 0.1], arms: [arm, brace, ...struts] };
   return streetLightKit;
+}
+// 0.9.0: double-arm median light (boulevard pole): the same pole with a second davit arm, brace and head facing the
+// other carriageway (symmetric about the pole).
+let doubleKit = null;
+export function doubleLightGeometry() {
+  if (doubleKit) return doubleKit;
+  const kit = streetLightGeometry(),
+    flip = g => (g.index ? g.toNonIndexed() : g.clone()).rotateY(Math.PI),
+    plain = g => (g.index ? g.toNonIndexed() : g);
+  doubleKit = {
+    metal: mergeGeometries([plain(kit.metal), ...kit.arms.map(flip)]),
+    head: mergeGeometries([plain(kit.head), flip(kit.head)]),
+    lens: mergeGeometries([plain(kit.lens), flip(kit.lens)]),
+    tip: kit.tip,
+  };
+  return doubleKit;
 }
 
 export const lightsOn = hour => hour >= 20 || hour < 6.5;
@@ -120,22 +136,8 @@ export function buildLighting(c, m, ranges) {
     return { x: f.x, y: profile(c, q) + crossAt(c, u) + y, z: f.z, yaw: -Math.atan2(f.tz, f.tx) };
   };
   const poles = [];
-  if (!handrail) {
-    // Street lights: 12 m poles at the deck edge (on the barrier, curb or sidewalk), one davit arm over the road.
-    const kit = streetLightGeometry();
-    for (const side of [-1, 1].filter(side => c.lightSides === 'both' || (side < 0) === (c.lightSides === 'left')))
-      for (let s = start + (side > 0 && c.lightSides === 'both' ? spacing / 2 : 0) + 4; s < end - 4; s += spacing) {
-        const type = side < 0 ? c.leftRailing : c.rightRailing,
-          walk = c.sidewalkSide === 'both' || c.sidewalkSide === (side < 0 ? 'left' : 'right'),
-          mount = isConcrete(type) ? barrierHeight(type) - c.asphalt : CURB_HEIGHT - c.asphalt + (walk ? 0.03 : 0),
-          base = onDeck(s, side * (half - 0.2), mount),
-          head = onDeck(s, side * (half - 0.2 - kit.tip[0]), mount + kit.tip[1]);
-        // Arm towards the road: local +x points across the deck, away from this edge.
-        const f = frame(c, supportStation(c, s, side * (half - 0.2)));
-        poles.push({ x: base.x, y: base.y, z: base.z, yaw: -Math.atan2(-side * f.nz, -side * f.nx) });
-        heads.push(head);
-        pools.push({ ...onDeck(s, side * (half - 3.6), 0.03), r: 13 });
-      }
+  // Street light poles as three instanced meshes (metal, heads, lenses).
+  const addPoles = kit => {
     const dummy = new T.Object3D();
     for (const [geometry, material, name] of [
       [kit.metal, m.railing, 'Street light poles'],
@@ -156,6 +158,43 @@ export function buildLighting(c, m, ranges) {
       mesh.name = name;
       group.add(mesh);
     }
+  };
+  if (!handrail && c.lightSides === 'median') {
+    // 0.9.0: double-arm poles on the median island or barrier, one arm over each carriageway. On the approaches
+    // only where the median continues.
+    const kit = doubleLightGeometry(),
+      layout = roadLayout(c),
+      u = layout.medianCentre,
+      // On the 1.10 m median barrier, or on the 200 mm island (both measured from the road surface).
+      mount = c.medianType === 'barrier' ? 1.1 : 0.2,
+      [from, to] = c.medianApproach ? [start, end] : [0, L];
+    for (let s = from + 4; s < to - 4 + 1e-6; s += spacing) {
+      const base = onDeck(s, u, mount),
+        f = frame(c, supportStation(c, s, u));
+      poles.push({ x: base.x, y: base.y, z: base.z, yaw: -Math.atan2(f.nz, f.nx) });
+      for (const side of [-1, 1]) {
+        heads.push(onDeck(s, u + side * kit.tip[0], mount + kit.tip[1]));
+        pools.push({ ...onDeck(s, u + side * 3.4, 0.03), r: 13 });
+      }
+    }
+    addPoles(kit);
+  } else if (!handrail) {
+    // Street lights: 12 m poles at the deck edge (on the barrier, curb or sidewalk), one davit arm over the road.
+    const kit = streetLightGeometry();
+    for (const side of [-1, 1].filter(side => c.lightSides === 'both' || (side < 0) === (c.lightSides === 'left')))
+      for (let s = start + (side > 0 && c.lightSides === 'both' ? spacing / 2 : 0) + 4; s < end - 4; s += spacing) {
+        const type = side < 0 ? c.leftRailing : c.rightRailing,
+          walk = c.sidewalkSide === 'both' || c.sidewalkSide === (side < 0 ? 'left' : 'right'),
+          mount = isConcrete(type) ? barrierHeight(type) - c.asphalt : CURB_HEIGHT - c.asphalt + (walk ? 0.03 : 0),
+          base = onDeck(s, side * (half - 0.2), mount),
+          head = onDeck(s, side * (half - 0.2 - kit.tip[0]), mount + kit.tip[1]);
+        // Arm towards the road: local +x points across the deck, away from this edge.
+        const f = frame(c, supportStation(c, s, side * (half - 0.2)));
+        poles.push({ x: base.x, y: base.y, z: base.z, yaw: -Math.atan2(-side * f.nz, -side * f.nx) });
+        heads.push(head);
+        pools.push({ ...onDeck(s, side * (half - 3.6), 0.03), r: 13 });
+      }
+    addPoles(kit);
   } else {
     // Handrail LEDs: short bars underneath each 20C top rail or SDC inner handrail, lighting the deck edge.
     // On the approaches only where the railings continue there.

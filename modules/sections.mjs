@@ -1,6 +1,6 @@
 // BridgeSketch 3D · Cross-sections and generic solids: swept sections, chamfers, skew-plane plates, walls.
 import * as T from 'three';
-import { crossAt, crossfallSection, frame, profile, stations, supportStation, girderTop, girderDepth } from './geometry.mjs';
+import { crossAt, crossfallSection, frame, profile, stations, supportStation, girderTop, girderDepth, hasGussets, gussetBreaks } from './geometry.mjs';
 
 // NEBT nominal metric geometry: top 1200, bottom 810, web 180 mm.
 // ponytail: small fillets are sampled curves for viewing; shop-detail accuracy needs the owner's exact drawing revision.
@@ -111,14 +111,15 @@ export function sweep(c, a, b, section, mat, height = profile, segments, crossU)
   const sectionAt = mat.userData.chamfer && height === profile ? station => chamferSection(rawSection(station)) : rawSection;
   // 0.6.6: the 0.4 m step of variable-depth bridges only where the section or its height can follow the depth
   // (girders, slabs, boxes, haunches); barriers, sidewalks, slab and pavement keep the plain step.
-  const followsDepth = c.variableDepth && (typeof section === 'function' || height !== profile),
+  // 0.9.0: frame gussets vary the soffit as well.
+  const followsDepth = (c.variableDepth || hasGussets(c)) && (typeof section === 'function' || height !== profile),
     steps = segments ?? Math.max(1, Math.ceil((b - a) / (followsDepth ? 0.4 : c.curved ? 1.5 : 3))),
     pos = [],
     uv = [],
     indices = [];
   const samples = Array.from({ length: steps + 1 }, (_, j) => a + ((b - a) * j) / steps);
   if (followsDepth && segments !== 1)
-    for (const station of stations(c)) if (station > a && station < b) samples.push(station);
+    for (const station of [...stations(c), ...gussetBreaks(c)]) if (station > a && station < b) samples.push(station);
   samples.sort((a, b) => a - b);
   const unique = samples.filter((s, i) => i === 0 || s - samples[i - 1] > 1e-7),
     count = unique.length - 1;
@@ -426,6 +427,25 @@ export function wallBetween(parent, mat, a, b, thickness, bottom, top) {
     thickness,
     -Math.atan2(dz, dx),
   );
+}
+
+// 0.9.0: vertical wall from p0 ([x, ·, z]) along the unit plan direction v over `length`, `thickness` centred on that
+// line; bottom level fixed, top(t) a polyline sampled at the given distances t (sloped wingwall tops).
+export function slopedWall(parent, mat, p0, v, length, thickness, bottom, top, at = [0, length]) {
+  const shape = new T.Shape(),
+    ts = [...new Set([0, ...at.filter(t => t > 0 && t < length), length])].sort((a, b) => a - b);
+  shape.moveTo(0, bottom);
+  shape.lineTo(length, bottom);
+  for (const t of [...ts].reverse()) shape.lineTo(t, Math.max(bottom + 0.05, top(t)));
+  shape.closePath();
+  const geometry = new T.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -thickness / 2);
+  // Local x along v, y up, z = x × y (right-handed, so the extruded winding stays outward).
+  geometry.applyMatrix4(new T.Matrix4().makeBasis(new T.Vector3(v[0], 0, v[1]), new T.Vector3(0, 1, 0), new T.Vector3(-v[1], 0, v[0])).setPosition(p0[0], 0, p0[2]));
+  geometry.computeVertexNormals();
+  const mesh = new T.Mesh(geometry, mat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 
 export function beam(parent, mat, a, b, w, d) {

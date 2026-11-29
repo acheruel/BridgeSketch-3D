@@ -38,6 +38,8 @@ import {
   laneForward,
   steelFinishes,
   monolithicSupport,
+  ABUTMENT_SEAT,
+  slopedWings,
   bearingPositions,
   crossAt,
   crossfallSection,
@@ -67,6 +69,8 @@ import {
   steelSection,
   supportBasis,
   supportPoint,
+  seeded,
+  slopedWall,
   sweep,
   wallBetween,
 } from './sections.mjs';
@@ -75,6 +79,8 @@ import { concreteBarrier, edgeWidth, isConcrete, sidewalkProfile, sidewalkTop } 
 import { bracingMember, webOffset, webStiffener } from './steel-details.mjs';
 import { vehicle } from './traffic.mjs';
 import { buildLighting } from './lighting.mjs';
+import { addTrees } from './trees.mjs';
+import { effectiveQuality, renderSettings } from './quality.mjs';
 import { concreteFinishes } from './materials.mjs';
 import { formlinerFace } from './formliner.mjs';
 
@@ -176,7 +182,9 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
         [layout.medianMax, roadMax],
       ]
     : [[roadMin, roadMax]];
-  const addMedian = (a, b) => {
+  const turf = c.terrainMode === 'snow' ? m.snow : m.grass,
+    medianTrees = [];
+  const addMedian = (a, b, onBridge = false) => {
     if (!layout.medianWidth) return;
     // Medians stand on the structural slab; asphalt stops at their faces.
     const base = -c.asphalt,
@@ -195,6 +203,17 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
           : rect(layout.medianMin, layout.medianMax, 0.2, base);
     const median = addSweep(deck, a, b, section, m.concrete);
     median.name = 'Centre median';
+    // 0.9.0: grass median inside 150 mm concrete curbs, with trees; paved over the structure when chosen.
+    if (c.medianType === 'grass' && !(onBridge && c.medianOnBridge === 'paved')) {
+      addSweep(deck, a, b, rect(layout.medianMin + 0.15, layout.medianMax - 0.15, 0.205, 0.15), turf).name = 'Median grass';
+      const step = c.medianTreeSpacing;
+      if (step > 0)
+        for (let s = Math.ceil((a + 0.5) / step) * step; s < b - 0.5; s += step) {
+          const u = layout.medianCentre,
+            p = frame(c, supportStation(c, s, u), u);
+          medianTrees.push({ x: p.x, z: p.z, y: profile(c, supportStation(c, s, u)) + crossAt(c, u) + 0.2 });
+        }
+    }
   };
   // raised: sidewalk top (m above the road) when the barrier stands on a sidewalk, otherwise null (slab).
   // run: post grid shared along the whole railing (origin at mid-bridge) and end posts only where it stops.
@@ -260,7 +279,11 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
   c.spans.forEach((span, i) => {
     const a = ss[i] + (c.continuous ? 0 : 0.025),
       b = ss[i + 1] - (c.continuous ? 0 : 0.025);
-    if (c.material === 'slab') structure.add(slabMesh(c, a, b, m.concrete)).children.at(-1).name = `Solid slab span ${i + 1}`;
+    // 0.9.0: the slab of a rigid frame runs over the full thickness of its abutment walls (monolithic corner).
+    const over = c.structureSystem === 'frame' ? ABUTMENT_SEAT / 2 : 0;
+    if (c.material === 'slab')
+      structure.add(slabMesh(c, a - (i === 0 ? over : 0), b + (i === c.spans.length - 1 ? over : 0), m.concrete)).children.at(-1).name =
+        `Solid slab span ${i + 1}`;
     else {
       // 0.6.8: a truss deck stops at the curbs; the trusses stand 20 mm outside it.
       addSweep(deck, a, b, rect(-half, half, -c.asphalt, -c.asphalt - c.deck), m.concrete).name = `Deck slab span ${i + 1}`;
@@ -294,7 +317,7 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
           capEnd: i === c.spans.length - 1 && !innerOnApproach,
         });
       }
-    addMedian(a, b);
+    addMedian(a, b, true);
     addMarkings(a, b);
     for (let g = 0; g < (c.material === 'slab' || c.material === 'psbox' || truss ? 0 : c.girders); g++) {
       const u = -half + c.overhang + g * gspace;
@@ -535,7 +558,7 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
         s,
         -seatHalf,
         seatHalf,
-        1.8,
+        ABUTMENT_SEAT,
         () => earth,
         u => seatAt(u),
       );
@@ -675,6 +698,50 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
                 top: t => profile(c, supportStation(c, s + direction * t, outer)) - 0.17 + crossAt(c, outer),
               },
               { band: 0.3, phase: j * 3 + side + 1, name: 'Return wall formliner' },
+            );
+          }
+        } else if (slopedWings(c)) {
+          // 0.9.0: wingwalls flared 60° or more turn towards the abutment line (90° = in its plane, skew included),
+          // their front face flush with the abutment face, and their top follows the 2H:1V side slope of the fill
+          // down to the ground (it used to stay level at deck height, whatever the length).
+          const b = supportBasis(c, s, u),
+            along = [side * b.ax, side * b.az],
+            k = Math.sin(a),
+            back = [direction * f.tx, direction * f.tz],
+            mix = [back[0] * Math.cos(a) + along[0] * k, back[1] * Math.cos(a) + along[1] * k],
+            n = Math.hypot(mix[0], mix[1]) || 1,
+            v = [mix[0] / n, mix[1] / n],
+            // Lateral run of the wall (away from the deck edge) per metre along it.
+            lateral = Math.abs(v[0] * f.nx + v[1] * f.nz),
+            root = supportPoint(c, s - direction * (ABUTMENT_SEAT / 2 - 0.225) * k, u, 0),
+            crest = profile(c, supportStation(c, s, u)) - 0.17 + crossAt(c, u),
+            start = Math.max(0, half - 0.55 - Math.abs(u)),
+            ground = terrainSampler(c),
+            top = t => Math.min(crest, crest + 0.3 - Math.max(0, t * lateral - start) / 2);
+          // Length: until the sloped top is 0.3 m above the ground at its end (a few fixed-point passes).
+          let length = 2;
+          for (let n = 0; n < 6; n++) {
+            const g = ground(root[0] + v[0] * length, root[2] + v[1] * length);
+            length = Math.max(2, Math.min(60, (start + 2 * Math.max(0, crest - g)) / Math.max(0.2, lateral)));
+          }
+          const wall = slopedWall(structure, m.concrete, root, v, length, 0.45, earth, top, [start / Math.max(0.2, lateral)]);
+          wall.name = `Wingwall ${j === 0 ? 'start' : 'end'} ${side < 0 ? 'left' : 'right'}`;
+          if (liner) {
+            const [nx, nz] = (() => {
+              const o = [-v[1], v[0]];
+              return o[0] * side * f.nx + o[1] * side * f.nz < 0 ? [-o[0], -o[1]] : o;
+            })();
+            formlinerFace(
+              structure,
+              m.concrete,
+              {
+                length,
+                at: t => [root[0] + v[0] * t + nx * 0.225, root[2] + v[1] * t + nz * 0.225],
+                out: () => [nx, nz],
+                bottom: () => earth,
+                top,
+              },
+              { band: 0.3, phase: j * 3 + side + 1, name: 'Wingwall formliner' },
             );
           }
         } else {
@@ -1153,7 +1220,8 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
         });
       }
     addMarkings(a, b);
-    addMedian(a, b);
+    // 0.9.0: the median continues on the approaches only when asked (on by default, as before).
+    if (c.medianApproach) addMedian(a, b);
     for (const side of [-1, 1]) {
       const onWalk = (side < 0 && leftSide) || (side > 0 && rightSide),
         raised = onWalk ? sidewalkAt(side, side * half) : null,
@@ -1193,8 +1261,29 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
     const base = c.laneCount ? m.asphalt : m.concrete,
       pavement = new T.MeshStandardMaterial({ color: base.color, map: base.map, normalMap: base.normalMap, roughness: base.roughness, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     pavement.userData.ownedMaterial = true;
-    links = buildLinks(c, D, terrainSampler(c), { road: pavement, shoulder: c.terrainMode === 'snow' ? m.snow : m.grass }, setting, layout);
+    // 0.9.0: the median island is drawn double-sided (open profile along the extension).
+    const curb = new T.MeshStandardMaterial({ color: m.concrete.color, map: m.concrete.map, normalMap: m.concrete.normalMap, roughness: m.concrete.roughness, side: T.DoubleSide });
+    curb.userData.ownedMaterial = true;
+    links = buildLinks(c, D, terrainSampler(c), { road: pavement, shoulder: turf, curb, turf }, setting, layout, medianTrees);
+    if (!links.any || !layout.medianWidth || !c.medianApproach) curb.dispose();
     if (!links.any) pavement.dispose();
+  }
+  // 0.9.0: street trees on a grass median (bridge, approaches and their extensions), with the site's tree LOD.
+  if (medianTrees.length && (site || ownFills)) {
+    const rng = seeded(c.seed * 7 + 3),
+      tier = effectiveQuality(c.renderQuality),
+      season = c.terrainMode === 'snow' ? 'snow' : c.terrainMode === 'fall' ? 'fall' : 'summer',
+      group = new T.Group();
+    group.name = 'Median trees';
+    for (const t of medianTrees) Object.assign(t, { scale: 1.25 + rng() * 0.35, rotation: rng() * Math.PI, hue: (rng() - 0.5) * 0.04 });
+    const avenue = addTrees(group, m, medianTrees, rng, { quality: tier, season, near: renderSettings[tier].treeNear });
+    setting.add(group);
+    const before = setting.userData.treeLod;
+    if (avenue)
+      setting.userData.treeLod = (camera, force) => {
+        const a = before ? before(camera, force) : false;
+        return avenue.lod(camera, force) || a;
+      };
   }
   // Water marks on piers standing in the (first) river.
   const stain = m.concrete.userData.stain;

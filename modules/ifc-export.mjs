@@ -89,6 +89,8 @@ const RULES = [
   [/^Median island/, 'IfcSlab', ['FLOOR', 'FLOOR', 'SIDEWALK'], 'super'],
   [/^Deck slab|^Solid slab|^Concrete deck haunch/, 'IfcSlab', ['FLOOR', 'FLOOR', 'FLOOR'], 'super'],
   [/^Wearing surface/, 'IfcCovering', ['FLOORING', 'FLOORING', 'FLOORING'], 'super'],
+  // 0.9.0: turf of a grass median.
+  [/^Median grass/, 'IfcCovering', ['FLOORING', 'FLOORING', 'FLOORING'], 'super'],
   [/^Sidewalk/, 'IfcSlab', ['FLOOR', 'FLOOR', 'SIDEWALK'], 'super'],
   [/^Centre median/, 'IfcRailing', ['GUARDRAIL', 'GUARDRAIL', 'GUARDRAIL'], 'super'],
   [/^Concrete barrier|^Railing|^Barrier rail|^W-beam/, 'IfcRailing', ['GUARDRAIL', 'GUARDRAIL', 'GUARDRAIL'], 'super'],
@@ -196,7 +198,7 @@ export function collectElements(c, model, materials) {
     else if (name === 'Wearing surface') label = zone === 'bridge' ? `Wearing surface span ${span + 1}` : name;
     else if (name === 'Sidewalk') (label = zone === 'bridge' ? `Sidewalk ${sideName} span ${span + 1}` : lab(name, sideName)), (rule = 'Sidewalk');
     else if (name === 'Centre median') {
-      const island = c.medianType === 'sidewalk';
+      const island = c.medianType === 'sidewalk' || c.medianType === 'grass';
       rule = island ? 'Median island' : name;
       label = zone === 'bridge' ? `${rule} span ${span + 1}` : lab(rule);
     } else if (name === 'Approach pavement') {

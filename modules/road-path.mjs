@@ -191,3 +191,49 @@ export function approachLink(end, line, { reach = 14, angle = 40, step = 2 } = {
   return { pts, dist, length: run, blend, roadDist: road.dist, roadPts: road.pts, from: { index: best.i, t: best.t, forward } };
 }
 export const linkBlend = smooth;
+
+// 0.9.0: a profile that passes under a bridge deck. lev[i] at distance pos[i] (increasing); under[i] marks the points
+// under the deck, ceiling[i] the highest level allowed there (soffit minus clearance). Where the measured profile is
+// higher (an existing embankment through the opening), every run of points under the deck is replaced by a straight
+// grade between the feet of that embankment on both sides: walking outwards while the profile is above the ceiling or
+// still falls steeply (more than `grade`), within `reach` metres of the deck. A run with no such foot on both sides is
+// left as it is. Returns a new array (cut only).
+export function underpassLevels(lev, pos, under, ceiling, { reach = 60, grade = 0.15 } = {}) {
+  const n = lev.length,
+    out = lev.slice();
+  let i = 0;
+  while (i < n) {
+    if (!under[i]) {
+      i++;
+      continue;
+    }
+    let a = i,
+      b = i;
+    while (b + 1 < n && under[b + 1]) b++;
+    i = b + 1;
+    let top = Infinity;
+    for (let k = a; k <= b; k++) top = Math.min(top, ceiling[k]);
+    let high = false;
+    for (let k = a; k <= b; k++) if (lev[k] > top) high = true;
+    if (!high) continue;
+    const walk = (k, step) => {
+      const from = pos[k];
+      while (k + step >= 0 && k + step < n && Math.abs(pos[k + step] - from) <= reach) {
+        const next = k + step,
+          fall = (lev[k] - lev[next]) / Math.max(1e-6, Math.abs(pos[next] - pos[k]));
+        if (lev[k] > top || fall > grade) k = next;
+        else break;
+      }
+      return k;
+    };
+    const e0 = walk(a, -1),
+      e1 = walk(b, 1);
+    // No lower ground on one side within reach (a flat site at deck level): nothing to clear, keep the profile.
+    if (lev[e0] > top || lev[e1] > top) continue;
+    const l0 = lev[e0],
+      l1 = lev[e1],
+      span = pos[e1] - pos[e0] || 1;
+    for (let k = e0; k <= e1; k++) out[k] = Math.min(out[k], l0 + ((l1 - l0) * (pos[k] - pos[e0])) / span);
+  }
+  return out;
+}

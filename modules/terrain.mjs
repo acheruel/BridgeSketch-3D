@@ -11,7 +11,7 @@ import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds } 
 import { buildMist } from './mist.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
-import { RAIL_BED } from './geometry.mjs';
+import { RAIL_BED, slopedWings } from './geometry.mjs';
 import { buildBuildings, buildRoads, buildSkirt, buildTerrainGeometry, buildWater, demEarth, demFloor, demGround, demKey, demLinks, demSite, inBuilding, roadDistance, scatterForest } from './dem.mjs';
 
 // 0.6.8: imported terrain (DTM/DSM from QuickerAtlas) as a session overlay. Set by buildBridge from its `dem` option; while
@@ -322,7 +322,16 @@ export function approachSurfaces(c, extent = 0) {
   const toe = (p, dx, dz) => {
     let lo = 0,
       hi = Math.max(1, 2 * (p[1] - Math.min(-6, ...c.spans.map(s => s.elevation - 1), activeDem ? demFloor(activeDem) - 1 : Infinity)) + 4);
-    for (let i = 0; i < 28; i++) {
+    // 0.9.0: the FIRST meeting with the ground. Bisection alone could step over a nearby bank and land at the bottom of a
+    // quarry or valley beside the road (a 2:1 slope hanging down to the far floor): march out first, then refine.
+    const above = r => p[1] - r / 2 > ground(p[0] + dx * r, p[2] + dz * r);
+    for (let r = 0.5; r < hi; r += 0.5)
+      if (!above(r)) {
+        hi = r;
+        lo = r - 0.5;
+        break;
+      }
+    for (let i = 0; i < 24; i++) {
       const r = (lo + hi) / 2;
       if (p[1] - r / 2 > ground(p[0] + dx * r, p[2] + dz * r)) lo = r;
       else hi = r;
@@ -361,6 +370,13 @@ export function approachSurfaces(c, extent = 0) {
         }
         return { end, side, station, p, ring, intrusion: Math.max(...ring.map(intrusion)) };
       };
+      // 0.9.0: wingwalls in (or near) the abutment plane retain the corner: the side slopes run up to that plane.
+      if (slopedWings(c)) {
+        const corner = cone(0);
+        corners.push(corner);
+        surfaces.corners.push(corner);
+        continue;
+      }
       // Move the crest back, never flatten the 2:1 slope: its foremost toe
       // lands on the abutment plane, including skew and curved alignment.
       let lo = 0,
@@ -413,7 +429,8 @@ export function approachSurfaces(c, extent = 0) {
     // Clip numerical/curve overshoot at the same abutment plane.
     for (const face of local) {
       const clipped = [];
-      const limit = face.finish ? frontReach : 0;
+      // 0.9.0: wingwalls in the abutment plane hold the corner cones back to that plane.
+      const limit = face.finish && !slopedWings(c) ? frontReach : 0;
       for (let i = 0; i < face.length; i++) {
         const p = face[i],
           q = face[(i + 1) % face.length],

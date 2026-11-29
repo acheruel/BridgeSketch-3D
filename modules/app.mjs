@@ -447,7 +447,15 @@ function syncEnabled() {
   form.elements.lighting.options[2].disabled = ![config.leftRailing, config.rightRailing].some(type => ['20C', 'SDC'].includes(type));
   form.elements.sidewalkWidth.disabled = config.sidewalkSide === 'none';
   form.elements.sidewalkRailing.disabled = config.sidewalkSide === 'none';
-  $('median-width-label').hidden = config.medianType !== 'sidewalk';
+  $('median-width-label').hidden = !['sidewalk', 'grass'].includes(config.medianType);
+  // 0.9.0: grass median (trees, paved over the bridge), median on the approaches, double-arm lights in the median.
+  $('median-grass-fields').hidden = config.medianType !== 'grass';
+  form.elements.medianTreeSpacing.disabled = config.medianType !== 'grass';
+  $('median-approach-label').hidden = config.medianType === 'none';
+  form.elements.lightSides.querySelector('[value="median"]').disabled = config.medianType === 'none';
+  $('gusset-fields').hidden = config.structureSystem !== 'frame';
+  form.elements.gussetShape.disabled = !slab;
+  form.elements.gussetLength.disabled = form.elements.gussetHeight.disabled = !slab || config.gussetShape === 'none';
   const paint = steelFinishes[config.steelColor] ?? config.steelColor;
   form.elements.steelColor.value = Object.hasOwn(steelFinishes, config.steelColor) ? config.steelColor : 'custom';
   $('steelPicker').value = paint;
@@ -970,7 +978,9 @@ function renderSection() {
               [road.medianMin, -0.065],
             ],
             '#c5c1b5',
-          );
+          ) +
+          // 0.9.0: turf of a grass median (unless paved over the bridge).
+          (c.medianType === 'grass' && c.medianOnBridge !== 'paved' ? rectangle(road.medianMin + 0.15, road.medianMax - 0.15, 0.21, 0.15, '#6f8f4e') : '');
   for (const u of road.laneEdges) drawing += rectangle(u - 0.04, u + 0.04, 0.012, 0.004, '#f5f2e7');
   const railing = (edge, side, type, raised = null) => {
     if (isConcrete(type)) {
@@ -1349,6 +1359,8 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     sketchy: () => startGame(),
     // 0.6.8 test hooks for the imported terrain: place a packet without the dialog, read the state, remove it.
     importDem: (packet, placement) => importDem(packet, placement),
+    // 0.9.0: open a complete project object (QA scripts).
+    openProject: data => openProject(data),
     removeDem: () => removeDem(),
     demState: () => (demOverlay ? { placement: { ...demOverlay.placement }, grid: demOverlay.packet.grid, zones: demOverlay.packet.zones.length } : null),
     get game() {

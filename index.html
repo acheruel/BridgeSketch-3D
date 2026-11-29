@@ -275,7 +275,7 @@
                   </select></label
                 >
                 <div class="field-grid">
-                  <label>Total deck width · m<input name="width" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="3" max="30" step="0.1" /></label
+                  <label>Total deck width · m<input name="width" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="3" max="60" step="0.1" /></label
                   ><label>Traffic lanes<input name="laneCount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="8" step="1" /></label>
                 </div>
                 <label>Lane width · m<input name="laneWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="4.5" step="0.1" /></label>
@@ -327,10 +327,22 @@
                     <option value="none">No median</option>
                     <option value="barrier">Concrete barrier · 0.60 m</option>
                     <option value="sidewalk">Raised sidewalk / island</option>
+                    <option value="grass">Grass median with trees</option>
                   </select></label
                 ><label id="median-width-label"
-                  >Island width · m<input name="medianWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".6" max="4" step=".1"
+                  >Island width · m<input name="medianWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".6" max="12" step=".1"
                 /></label>
+                <div id="median-grass-fields" class="field-grid">
+                  <label title="Spacing of the trees along the grass median; 0 = no trees"
+                    >Tree spacing · m<input name="medianTreeSpacing" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="30" step="0.5" /></label
+                  ><label
+                    >On the bridge<select name="medianOnBridge">
+                      <option value="grass">Grass and trees</option>
+                      <option value="paved">Paved · no grass</option>
+                    </select></label
+                  >
+                </div>
+                <label class="check" id="median-approach-label"><input name="medianApproach" type="checkbox" />Continue the median on the approach roads</label>
                 <p class="hint">
                   Centred in the road after side sidewalks. Barrier height 1.10 m; island height 200 mm. At least one lane
                   per direction.
@@ -436,6 +448,7 @@
                       <option value="both">Both sides</option>
                       <option value="left">Left side only</option>
                       <option value="right">Right side only</option>
+                      <option value="median">Median · double arm</option>
                     </select></label
                   >
                 </div>
@@ -579,8 +592,25 @@
                     ><label>Haunch reach · %<input name="taper" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="10" max="45" step="5" /></label>
                   </div>
                   <p class="hint">
-                    Smooth soffit with 400 mm constant depth over bearings. Single spans deepen at abutments.
+                    Smooth soffit with 400 mm constant depth over bearings. Single spans and rigid frames deepen at
+                    abutments.
                   </p>
+                </div>
+                <div id="gusset-fields">
+                  <label
+                    >Gussets · rigid frame<select name="gussetShape">
+                      <option value="none">No gusset</option>
+                      <option value="straight">Straight gusset</option>
+                      <option value="parabolic">Parabolic gusset</option>
+                    </select></label
+                  >
+                  <div class="field-grid">
+                    <label title="Along the span, from the face of the wall"
+                      >Gusset length · m<input name="gussetLength" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.3" max="6" step="0.1" /></label
+                    ><label title="Under the slab soffit, at the face of the wall"
+                      >Gusset height · m<input name="gussetHeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.1" max="2" step="0.05" /></label>
+                  </div>
+                  <p class="hint">At the abutment walls and wall piers of a solid-slab rigid frame.</p>
                 </div>
                 <label class="check"><input name="continuous" type="checkbox" />Continuous over piers</label>
                 <p id="continuity-note" class="hint"></p>
@@ -1301,6 +1331,14 @@
           Starfield and grass species adapted from CK42BB/procedural-stars-threejs and procedural-grass-threejs (MIT);
           atmosphere after Hillaire 2020 (sebh/UnrealEngineSkyAtmosphere, MIT) and Bruneton 2008 (BSD); Preetham sky
           after Tw1ddle/Sky-Shader and the three.js Sky object (MIT); river details after Noniv/web-ocean (MIT).
+        </p>
+        <h3>Version 0.9.0</h3>
+        <p>
+          Rigid frames (portiques) in reinforced concrete: straight or parabolic gussets at the walls, a slab that also
+          deepens at the abutments. Decks up to 60 m wide; a grass median with trees, paved over the bridge if wanted,
+          continued along the approaches; double-arm lights in the median. Wingwalls in the abutment plane with a top
+          sloping 2H:1V. On an imported site, the opening under the deck is cleared of the measured embankment, a road
+          passing under keeps 4.5 m of clearance on a steady grade, and approach slopes stop at the first ground they meet.
         </p>
         <h3>Version 0.8.1</h3>
         <p>

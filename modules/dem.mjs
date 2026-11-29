@@ -3,9 +3,9 @@
 // DTM so the approach fills, road cuts and abutments sit on it, and (b) the meshes: a multi-resolution height field,
 // water surfaces from the water zones, road ribbons and forest placement. terrain.mjs wires them into addEnvironment.
 import * as T from 'three';
-import { crossAt, frame, profile, supportStation, totalLength } from './geometry.mjs';
+import { crossAt, frame, girderDepth, girderTop, profile, slopedWings, stations, supportStation, totalLength } from './geometry.mjs';
 import { packetToScene, sceneToPacket } from './terrain-packet.mjs';
-import { ROAD_RAISE, approachLink, linkBlend, roadIndex, roadLanes, roadPath, roadProfile } from './road-path.mjs';
+import { ROAD_RAISE, approachLink, linkBlend, roadIndex, roadLanes, roadPath, roadProfile, underpassLevels } from './road-path.mjs';
 
 const RAD = Math.PI / 180,
   clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -473,6 +473,128 @@ export function demGround(c, dem) {
   groundCache.set(c, { key, ground });
   return ground;
 }
+// 0.9.0: bridge coordinates (station s along the alignment, u to the right) of a scene point, as makeGround uses them.
+function bridgeCoords(c) {
+  const L = totalLength(c),
+    A = frame(c, 0),
+    B = frame(c, L),
+    D = c.direction,
+    R = c.radius;
+  return (x, z) => {
+    if (!c.curved) return { s: x + L / 2, u: z };
+    const before = (x - A.x) * A.tx + (z - A.z) * A.tz,
+      after = (x - B.x) * B.tx + (z - B.z) * B.tz,
+      s = before < 0 ? before : after > 0 ? L + after : Math.atan2(x, R - D * z) * R + L / 2,
+      t = (clamp(s, 0, L) - L / 2) / R;
+    return { s, u: (x - R * Math.sin(t)) * -D * Math.sin(t) + (z - D * R * (1 - Math.cos(t))) * Math.cos(t) };
+  };
+}
+// Underside of the deck at station s (lowest across the width), for clearances.
+const UNDERPASS_CLEARANCE = 4.5;
+function soffitLevel(c, s) {
+  const ss = stations(c),
+    i = clamp(ss.findIndex((v, k) => k > 0 && s <= v) - 1, 0, c.spans.length - 1),
+    half = c.width / 2;
+  return Math.min(...[-half, 0, half].map(u => girderTop(c, i, s, u) + crossAt(c, u) - girderDepth(c, s, u))) - (c.material === 'slab' || c.material === 'psbox' ? 0 : c.deck);
+}
+// 0.9.0: the opening under the deck. Where the measured ground reaches the deck (an existing embankment or old
+// structure in the DTM), each line parallel to the supports is cut to a straight grade between the feet of the
+// embankment on both sides of the deck (underpassLevels), so a road can pass under with UNDERPASS_CLEARANCE. Returns
+// (s, u) -> height change (<= 0), or null when the measured ground stays clear of the deck.
+function underTrough(c, raw, support) {
+  const L = totalLength(c),
+    half = c.width / 2,
+    STEP_T = 1,
+    STEP_U = 1,
+    REACH = 60,
+    RAMP = 1.8,
+    HIDE = 1.5,
+    smooth01 = k => k * k * (3 - 2 * k),
+    us = [];
+  for (let u = -(half + REACH); u <= half + REACH + 1e-6; u += STEP_U) us.push(u);
+  const faces = u => [support(0, u) + 0.9, support(1, u) - 0.9],
+    rows = Math.max(2, Math.ceil(L / STEP_T) + 1),
+    at = (t, u) => {
+      const [a, b] = faces(u),
+        s = a + (b - a) * t,
+        f = frame(c, s, u);
+      return { s, h: raw(f.x, f.z) };
+    };
+  // Conflict test on a coarse grid under the deck: measured ground less than 1 m under the soffit.
+  let conflict = false;
+  for (let r = 0; r <= 8 && !conflict; r++)
+    for (let k = 0; k <= 8 && !conflict; k++) {
+      const u = -half + (c.width * k) / 8,
+        p = at(r / 8, u);
+      if (p.h > soffitLevel(c, p.s) - 1) conflict = true;
+    }
+  if (!conflict) return null;
+  const table = [];
+  for (let r = 0; r < rows; r++) {
+    const t = r / (rows - 1),
+      line = us.map(u => at(t, u)),
+      lev = line.map(p => p.h),
+      top = soffitLevel(c, line[Math.floor(us.length / 2)].s) - UNDERPASS_CLEARANCE,
+      cut = underpassLevels(
+        lev,
+        us,
+        us.map(u => Math.abs(u) <= half),
+        us.map(() => top),
+        { reach: REACH, grade: 0.25 },
+      );
+    table.push(Float32Array.from(cut, (v, k) => v - lev[k]));
+  }
+  const n = us.length;
+  return (s, u) => {
+    const fu = (u - us[0]) / STEP_U;
+    if (fu < 0 || fu > n - 1) return 0;
+    const [a, b] = faces(u);
+    // The cut reaches full depth at the abutment faces through a ramp hidden behind them (a vertical step there was cut
+    // into teeth by the 1 m terrain grid along a skewed face).
+    // Full depth to HIDE metres behind each face, so no terrain triangle (1 m grid) straddles the visible face.
+    if (s <= a - HIDE - RAMP || s >= b + HIDE + RAMP) return 0;
+    const fade = s < a - HIDE ? smooth01((s - a + HIDE + RAMP) / RAMP) : s > b + HIDE ? smooth01((b + HIDE + RAMP - s) / RAMP) : 1;
+    s = clamp(s, a, b);
+    const ft = ((s - a) / (b - a)) * (rows - 1),
+      r = Math.min(rows - 2, Math.floor(ft)),
+      k = Math.min(n - 2, Math.floor(fu)),
+      tt = ft - r,
+      tu = fu - k,
+      row = (q, j) => table[q][j];
+    return fade * ((row(r, k) * (1 - tu) + row(r, k + 1) * tu) * (1 - tt) + (row(r + 1, k) * (1 - tu) + row(r + 1, k + 1) * tu) * tt);
+  };
+}
+// 0.9.0: the site roads as this bridge sees them: a road that passes under the deck keeps UNDERPASS_CLEARANCE, on a
+// straight grade between the feet of the embankment it used to climb over. Cached per config object and terrain.
+const roadsCache = new WeakMap();
+export function siteRoads(c, dem) {
+  const site = demSite(dem),
+    hit = roadsCache.get(c);
+  if (hit?.key === site.key) return hit;
+  const { pl } = site,
+    L = totalLength(c),
+    half = c.width / 2,
+    coords = bridgeCoords(c),
+    strips = site.roadStrips.map(strip => {
+      const scene = strip.pts.map(([px, py]) => packetToScene(pl, px, py)),
+        bc = scene.map(([x, z]) => coords(x, z)),
+        under = bc.map(({ s, u }) => Math.abs(u) <= half + strip.half && s > supportStation(c, 0, u) + 0.9 && s < supportStation(c, L, u) - 0.9);
+      if (!under.some(Boolean)) return strip;
+      const ceiling = bc.map(({ s }) => soffitLevel(c, clamp(s, 0, L)) - UNDERPASS_CLEARANCE - pl.zOffset),
+        lev = underpassLevels(strip.lev, strip.dist, under, ceiling, { reach: 60, grade: 0.15 });
+      return { ...strip, lev };
+    }),
+    idx = roadIndex(strips),
+    dE = Math.sin(pl.azimuth * RAD),
+    dN = Math.cos(pl.azimuth * RAD),
+    result = {
+      key: site.key,
+      strips,
+      bench: idx.empty ? null : (x, z, h) => idx.bench(pl.cx + x * dE + z * dN, pl.cy + x * dN - z * dE, h - pl.zOffset) + pl.zOffset,
+    };
+  roadsCache.set(c, result);
+  return result;
+}
 function makeGround(c, dem) {
   const site = demSite(dem),
     raw = site.raw,
@@ -496,8 +618,10 @@ function makeGround(c, dem) {
       return table[k][i] + (table[k][i + 1] - table[k][i]) * t;
     };
   // 0.7.1: road benches (site roads, then the continuation of this bridge's approaches), except under the deck where
-  // the measured ground stays as it is.
-  const bench = site.bench,
+  // the measured ground stays as it is. 0.9.0: the site roads of this bridge (a road under the deck keeps its clearance).
+  const bench = siteRoads(c, dem).bench,
+    trough = underTrough(c, raw, support),
+    wings = slopedWings(c),
     links = site.roadStrips.length ? demLinks(c, dem) : null,
     linkBench = links?.any ? links.bench : null;
   return (x, z) => {
@@ -517,6 +641,8 @@ function makeGround(c, dem) {
       u = (x - fx) * -D * Math.sin(t) + (z - fz) * Math.cos(t);
     }
     const au = Math.abs(u);
+    // 0.9.0: the opening under the deck (between the abutment faces) is cleared of the measured embankment.
+    if (trough) h += trough(s, u);
     if ((bench || linkBench) && !(s > -1 && s < L + 1 && au < half + 4)) {
       if (bench) h = bench(x, z, h);
       if (linkBench) h = linkBench(x, z, h);
@@ -542,6 +668,22 @@ function makeGround(c, dem) {
       cap = top(sb) + 0.5 * (s - sb) + lateral;
     } else {
       return h;
+    }
+    // 0.9.0: behind wingwalls in the abutment plane, a wider measured embankment is graded down to the wall top (2H:1V
+    // away from the deck edge), rising back to the measured ground at 1V:2H behind the wall.
+    if (wings && au > half - 0.5) {
+      const back = s <= f0 ? f0 - s : s - f1;
+      if (back < 16) {
+        const line = top(clamp(s, 0, L)) + 0.45 - (au - (half - 0.5)) / 2,
+          // Only as far out as the wall goes: where its sloped top is still above the opening's ground in front.
+          sf = s <= f0 ? f0 + 0.5 : f1 - 0.5,
+          p = frame(c, sf, u),
+          front = raw(p.x, p.z) + (trough ? trough(sf, u) : 0);
+        if (line > front - 0.3) {
+          const wall = line + 0.5 * Math.max(0, back - 0.45);
+          if (wall < cap) cap = wall;
+        }
+      }
     }
     return h < cap ? h : cap;
   };
@@ -1024,7 +1166,7 @@ export function buildRoads(c, dem, ground, mats, parent, skip) {
     { pl } = site,
     zo = pl.zOffset,
     meshes = [];
-  for (const strip of site.roadStrips) {
+  for (const strip of siteRoads(c, dem).strips) {
     const road = strip.zone,
       half = road.width / 2,
       pts = strip.pts.map(([px, py]) => packetToScene(pl, px, py));
@@ -1191,7 +1333,7 @@ export function demLinks(c, dem) {
 
 // Meshes of the links of one bridge: pavement with the bridge crossfall, shoulders, the lane markings of the approach.
 // layout = roadLayout(c); mats = { road, shoulder }.
-export function buildLinks(c, dem, ground, mats, parent, layout) {
+export function buildLinks(c, dem, ground, mats, parent, layout, medianTrees = []) {
   const links = demLinks(c, dem),
     half = c.width / 2,
     us = [...new Set([-half, -half / 2, c.crownOffset ?? 0, half / 2, half])].sort((a, b) => a - b),
@@ -1236,6 +1378,45 @@ export function buildLinks(c, dem, ground, mats, parent, layout) {
         else lines.push({ u: d.u, dashed: true, yellow: d.opposing });
       }
       markingMeshes(parent, (d, u) => link.sample(d, u), 0, link.length, lines, 'Approach road extension markings');
+    }
+    // 0.9.0: the centre median continues along the extension (island or barrier; grass and trees on a grass median).
+    if (layout.medianWidth && c.medianApproach && mats.curb) {
+      const lo = layout.medianMin,
+        hi = layout.medianMax,
+        barrier = c.medianType === 'barrier',
+        profileOf = barrier
+          ? [[-0.3, 0], [-0.3, 0.12], [-0.16, 0.42], [-0.12, 1.1], [0.12, 1.1], [0.16, 0.42], [0.3, 0.12], [0.3, 0]].map(([u, y]) => [u + layout.medianCentre, y])
+          : [[lo, 0], [lo, 0.2], [hi, 0.2], [hi, 0]],
+        rings = link.dist.map(d =>
+          profileOf.map(([u, y]) => {
+            const p = link.sample(d, u);
+            return [p.x, p.y + y + 0.004, p.z];
+          }),
+        ),
+        island = new T.Mesh(stripGeometry(rings, 1, true), mats.curb);
+      island.name = 'Approach road extension median';
+      island.castShadow = island.receiveShadow = true;
+      island.userData.noBatch = true;
+      parent.add(island);
+      if (c.medianType === 'grass') {
+        const top = link.dist.map(d =>
+            [lo + 0.15, hi - 0.15].map(u => {
+              const p = link.sample(d, u);
+              return [p.x, p.y + 0.209, p.z];
+            }),
+          ),
+          grass = new T.Mesh(stripGeometry(top, 4), mats.turf);
+        grass.name = 'Approach road extension median grass';
+        grass.receiveShadow = true;
+        grass.userData.noBatch = true;
+        parent.add(grass);
+        const step = c.medianTreeSpacing;
+        if (step > 0)
+          for (let d = step / 2; d < link.length - 2; d += step) {
+            const p = link.sample(d, layout.medianCentre);
+            medianTrees.push({ x: p.x, z: p.z, y: p.y + 0.2 });
+          }
+      }
     }
   }
   return links;

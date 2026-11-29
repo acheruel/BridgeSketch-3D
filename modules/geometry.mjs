@@ -110,6 +110,16 @@ export const defaults = {
   trainStyle: 'mixed',
   medianType: 'none',
   medianWidth: 1.2,
+  // 0.9.0: the median continues along the approach roads; a grass median carries trees every treeSpacing metres
+  // (0 = none) and can be paved over the structure (medianOnBridge 'paved'): no grass and no trees on the deck.
+  medianApproach: true,
+  medianOnBridge: 'grass',
+  medianTreeSpacing: 5,
+  // 0.9.0: rigid frame gussets (goussets) at the slab / wall corners: none, straight or parabolic, length along the
+  // span from the support face and height under the slab soffit.
+  gussetShape: 'none',
+  gussetLength: 1.5,
+  gussetHeight: 0.5,
   // Structural system (0.5.5): simply supported / continuous girders, rigid frame (portique), strutted frame
   // (béquilles) or arch (deck arch with spandrel columns, or tied through arch above the deck).
   structureSystem: 'girder',
@@ -152,6 +162,8 @@ export const depths = [1, 1.2, 1.4, 1.6, 1.8];
 export const TRUSS_GAP = 0.02;
 export const TRUSS_DEPTH = 0.5;
 export const isTruss = c => c.structureSystem === 'truss';
+// 0.9.0: wingwalls flared 60° or more stand near the abutment plane, with a top sloping 2H:1V like the fill.
+export const slopedWings = c => c.abutmentType === 'wing' && c.wingAngle >= 60 && c.approachWalls !== 'mse';
 export const trussChord = c => (c.trussHeight > 2.6 ? 0.36 : 0.3);
 // |u| of each truss line (bottom chord axis).
 export const trussAxis = c => c.width / 2 + TRUSS_GAP + trussChord(c) / 2;
@@ -280,7 +292,7 @@ export const roadLayout = c => {
     innerBarrier = c.sidewalkRailing === 'none' ? 0 : edgeWidth(c.sidewalkRailing);
   const roadMin = -c.width / 2 + leftBarrierWidth + (left ? c.sidewalkWidth + innerBarrier : 0),
     roadMax = c.width / 2 - rightBarrierWidth - (right ? c.sidewalkWidth + innerBarrier : 0);
-  const medianWidth = c.medianType === 'barrier' ? 0.6 : c.medianType === 'sidewalk' ? c.medianWidth : 0,
+  const medianWidth = c.medianType === 'barrier' ? 0.6 : ['sidewalk', 'grass'].includes(c.medianType) ? c.medianWidth : 0,
     medianCentre = (roadMin + roadMax) / 2,
     medianMin = medianCentre - medianWidth / 2,
     medianMax = medianCentre + medianWidth / 2;
@@ -435,7 +447,8 @@ export function validate(raw) {
   if (!['atmosphere', 'stylised', 'physical'].includes(c.skyModel)) throw Error('Select a sky model.');
   const cycling = c.trafficMode === 'cyclists';
   const limits = {
-    width: [cycling ? 3 : 4, 30],
+    // 0.9.0: decks up to 60 m wide (boulevards with a wide median).
+    width: [cycling ? 3 : 4, 60],
     overhang: [cycling ? 0.3 : 0.65, 15],
     girders: [1, 14],
     depth: [0.4, 5],
@@ -462,6 +475,9 @@ export function validate(raw) {
     haunch: [0.02, 0.12],
     barrier: [0.8, 1.5],
     wingAngle: [0, 90],
+    gussetLength: [0.3, 6],
+    gussetHeight: [0.1, 2],
+    medianTreeSpacing: [0, 30],
     laneCount: [0, 8],
     sidewalkWidth: [0.5, 6],
     boxTopWidth: [0.8, 15],
@@ -512,9 +528,11 @@ export function validate(raw) {
   if (
     !['none', 'poles', 'handrail'].includes(c.lighting) ||
     !['white', 'warm'].includes(c.lightColor) ||
-    !['both', 'left', 'right'].includes(c.lightSides)
+    !['both', 'left', 'right', 'median'].includes(c.lightSides)
   )
     throw Error('Select a lighting type and colour.');
+  // 0.9.0: double-arm poles in the median; without a median they go back to both edges.
+  if (c.lightSides === 'median' && (c.medianType === 'none' || c.lighting !== 'poles')) c.lightSides = 'both';
   if (c.lighting === 'handrail' && ![c.leftRailing, c.rightRailing].some(type => ['20C', 'SDC'].includes(type)))
     throw Error('Handrail lighting needs a 20C or Samuel-De Champlain railing on at least one side.');
   if (c.trafficMode === 'cyclists' && c.approachBarrier === 'guardrail') c.approachBarrier = 'extend';
@@ -614,13 +632,17 @@ export function validate(raw) {
   if (!['blue', 'white'].includes(c.background)) throw Error('Select a blue or white background.');
   c.background = 'blue';
   if (
-    !['none', 'barrier', 'sidewalk'].includes(c.medianType) ||
+    !['none', 'barrier', 'sidewalk', 'grass'].includes(c.medianType) ||
     typeof c.medianWidth !== 'number' ||
     !Number.isFinite(c.medianWidth) ||
     c.medianWidth < 0.6 ||
-    c.medianWidth > 4
+    c.medianWidth > 12 ||
+    typeof c.medianApproach !== 'boolean' ||
+    !['grass', 'paved'].includes(c.medianOnBridge)
   )
-    throw Error('Select a median type and an island width from 0.6 to 4 m.');
+    throw Error('Select a median type and an island width from 0.6 to 12 m.');
+  if (c.medianType === 'grass' && c.medianWidth < 1.5) throw Error('A grass median needs an island at least 1.5 m wide.');
+  if (!['none', 'straight', 'parabolic'].includes(c.gussetShape)) throw Error('Select no gusset, a straight or a parabolic gusset.');
   if (c.medianType !== 'none' && c.laneCount < 2) throw Error('A centre median needs at least two lanes.');
   if (c.material === 'psbox' && c.depth < 1.2) throw Error('Box girder depth: at least 1.2 m.');
   if (c.material === 'psbox' && c.width < 7) throw Error('A concrete box girder needs a deck at least 7 m wide.');
@@ -784,15 +806,18 @@ export function clearance(c, i) {
     a = ss[i],
     b = ss[i + 1];
   const edgeStations = [a, b].flatMap(s => [-c.width / 2, c.width / 2].map(u => supportStation(c, s, u)));
-  const depth = c.variableDepth ? c.pierDepth : c.material === 'slab' ? c.slabDepth : c.depth;
+  const depth = (c.variableDepth ? c.pierDepth : c.material === 'slab' ? c.slabDepth : c.depth) + (hasGussets(c) ? c.gussetHeight : 0);
   // Railways: clearance above the 0.5 m ballast bed (sleeper level), not the surrounding ground.
   const obstacleTop = c.spans[i].elevation + (c.spans[i].obstacle === 'rail' ? RAIL_BED : 0);
   return Math.min(...edgeStations.map(s => girderTop(c, i, s))) + lowestCross(c) - depth - 0.2 - obstacleTop;
 }
-// Smooth bottom-flange haunches, measured from each girder's skewed pier intersection.
+// Smooth bottom-flange haunches, measured from each girder's skewed pier intersection. 0.9.0: a rigid frame also
+// deepens at its abutments, and its gussets are added under the slab at the wall faces.
 export function girderDepth(c, s, u = 0) {
-  if (!c.variableDepth) return c.material === 'slab' ? c.slabDepth : c.depth;
   const typical = c.material === 'slab' ? c.slabDepth : c.depth;
+  return (c.variableDepth ? haunchedDepth(c, s, u, typical) : typical) + gussetDepth(c, s, u);
+}
+function haunchedDepth(c, s, u, typical) {
   const bearingZone = 0.7; // Bearings are 0.5 m from supports; 0.3–0.7 m spans 400 mm above each pad.
   if (c.spans.length === 1) {
     const L = totalLength(c),
@@ -803,17 +828,60 @@ export function girderDepth(c, s, u = 0) {
   }
   // Each half-haunch is tangent to the shallow soffit at its outer end,
   // with maximum depth at the actual skewed pier intersection.
-  const ss = stations(c);
+  const ss = stations(c),
+    frame = c.structureSystem === 'frame';
   let factor = 0;
-  for (let j = 1; j < ss.length - 1; j++) {
+  for (let j = frame ? 0 : 1; j < (frame ? ss.length : ss.length - 1); j++) {
     const pier = supportStation(c, ss[j], u),
-      left = supportStation(c, ss[j - 1], u),
-      right = supportStation(c, ss[j + 1], u);
-    const reach = ((s <= pier ? pier - left : right - pier) * c.taper) / 100;
+      next = ss[j + (s <= pier ? -1 : 1)];
+    // Past the end of a frame (over the abutment wall): full depth.
+    if (next === undefined) {
+      factor = 1;
+      continue;
+    }
+    const reach = (Math.abs(supportStation(c, next, u) - pier) * c.taper) / 100;
     const t = Math.max(0, (Math.abs(s - pier) - bearingZone) / Math.max(0.001, reach - bearingZone));
     factor = Math.max(factor, t < 1 ? (1 - t) ** 2 : 0);
   }
   return typical + (c.pierDepth - typical) * factor;
+}
+// 0.9.0: gussets of a solid-slab rigid frame, at the abutment walls (1.8 m seat) and at wall piers (column piers have
+// none: a full-width gusset would hang in the air between the columns).
+export const ABUTMENT_SEAT = 1.8;
+export const hasGussets = c => c.structureSystem === 'frame' && c.material === 'slab' && c.gussetShape !== 'none';
+const gussetPier = c => ['wall', 'hammerhead'].includes(c.pierType);
+export function gussetDepth(c, s, u = 0) {
+  if (!hasGussets(c)) return 0;
+  const ss = stations(c),
+    last = ss.length - 1,
+    H = c.gussetHeight,
+    Lg = c.gussetLength;
+  let extra = 0;
+  ss.forEach((station, j) => {
+    const end = j === 0 || j === last;
+    if (!end && !gussetPier(c)) return;
+    const at = supportStation(c, station, u),
+      half = end ? ABUTMENT_SEAT / 2 : c.wallThickness / 2,
+      // Distance from the wall face, on the span side; over (or behind) the wall it is negative.
+      d = (end ? (j === 0 ? s - at : at - s) : Math.abs(s - at)) - half;
+    if (d >= Lg) return;
+    const t = Math.max(0, d) / Lg;
+    extra = Math.max(extra, H * (c.gussetShape === 'parabolic' ? (1 - t) ** 2 : 1 - t));
+  });
+  return extra;
+}
+// Stations (centre line) where the soffit of a frame breaks: wall faces and gusset ends, for the sweeps.
+export function gussetBreaks(c) {
+  if (!hasGussets(c)) return [];
+  const ss = stations(c),
+    last = ss.length - 1;
+  return ss.flatMap((station, j) => {
+    const end = j === 0 || j === last;
+    if (!end && !gussetPier(c)) return [];
+    const half = end ? ABUTMENT_SEAT / 2 : c.wallThickness / 2,
+      sides = j === 0 ? [1] : j === last ? [-1] : [-1, 1];
+    return sides.flatMap(k => [station + k * half, station + k * (half + c.gussetLength)]);
+  });
 }
 export function setClearance(c, i, value) {
   if (!Number.isFinite(value) || value < 0.3 || value > 35) throw Error('Clearance: enter 0.3 to 35 m.');
