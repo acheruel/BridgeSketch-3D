@@ -1,6 +1,6 @@
 // BridgeSketch 3D · Cross-sections and generic solids: swept sections, chamfers, skew-plane plates, walls.
 import * as T from 'three';
-import { crossAt, crossfallSection, frame, profile, stations, supportStation, girderTop, girderDepth, hasGussets, gussetBreaks } from './geometry.mjs';
+import { ABUTMENT_SEAT, crossAt, crossfallSection, frame, profile, stations, supportStation, girderTop, girderDepth, hasGussets, gussetBreaks } from './geometry.mjs';
 
 // NEBT nominal metric geometry: top 1200, bottom 810, web 180 mm.
 // ponytail: small fillets are sampled curves for viewing; shop-detail accuracy needs the owner's exact drawing revision.
@@ -410,6 +410,29 @@ export function supportBasis(c, s, u = 0) {
     az = hi.z - lo.z,
     len = Math.hypot(ax, az) || 1;
   return { ...p, ax: ax / len, az: az / len, angle: -Math.atan2(az, ax) };
+}
+
+// 0.9.0: plan line of a sloped wingwall (slopedWings) at the abutment of station s (0 or L), side -1 / 1. Its 0.45 m
+// wall runs from `root` along v (60° or more towards the abutment line, 90° = in it), front face flush with the abutment
+// face. 0.9.1: shared with the approach fills, which now come up to its back face. `toSpan` is the unit normal of the
+// wall towards the span; the back face (against the fill) is at root - toSpan × 0.225.
+export const WING_THICKNESS = 0.45;
+export function wingLine(c, s, side) {
+  const direction = s === 0 ? -1 : 1,
+    u = side * (c.width / 2 - 0.075 - WING_THICKNESS / 2),
+    f = frame(c, supportStation(c, s, u), u),
+    a = (c.wingAngle * Math.PI) / 180,
+    b = supportBasis(c, s, u),
+    along = [side * b.ax, side * b.az],
+    k = Math.sin(a),
+    back = [direction * f.tx, direction * f.tz],
+    mix = [back[0] * Math.cos(a) + along[0] * k, back[1] * Math.cos(a) + along[1] * k],
+    n = Math.hypot(mix[0], mix[1]) || 1,
+    v = [mix[0] / n, mix[1] / n],
+    root = supportPoint(c, s - direction * (ABUTMENT_SEAT / 2 - WING_THICKNESS / 2) * k, u, 0),
+    o = [-v[1], v[0]],
+    toSpan = o[0] * -back[0] + o[1] * -back[1] >= 0 ? o : [-o[0], -o[1]];
+  return { u, f, v, root, direction, toSpan };
 }
 
 // Vertical prism: local X follows the support, local Y always stays vertical.

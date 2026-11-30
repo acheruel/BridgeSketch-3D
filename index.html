@@ -279,6 +279,10 @@
                   ><label>Traffic lanes<input name="laneCount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="8" step="1" /></label>
                 </div>
                 <label>Lane width · m<input name="laneWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="4.5" step="0.1" /></label>
+                <div class="field-grid">
+                  <label title="Right-hand lane; each lane to its left runs 5 km/h faster">Traffic speed · km/h<input name="trafficSpeed" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="10" max="120" step="5" /></label
+                  ><label title="Vehicles per km in each lane, on the bridge, its approaches and the site roads (0 = none)">Traffic density · veh/km<input name="trafficDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="40" step="1" /></label>
+                </div>
                 <input type="hidden" name="laneDirections" />
                 <div class="lane-dirs" id="laneDirs" hidden>
                   <span>Lane directions · left to right</span>
@@ -1076,7 +1080,6 @@
         </div>
         <p id="drive-status" class="drive-status" role="status" hidden></p>
         <p id="perf-hud" class="perf-hud" role="status" aria-live="off" hidden></p>
-        <p class="navigation-hint">Drag to orbit · Right-drag to pan · Scroll to zoom</p>
         <!-- 0.7.3: credit of the image draped on an imported terrain (open orthophotos are CC BY) -->
         <p id="site-credit" class="site-credit" hidden></p>
         <div id="feedback" role="status" aria-live="polite" hidden></div>
@@ -1331,6 +1334,14 @@
           Starfield and grass species adapted from CK42BB/procedural-stars-threejs and procedural-grass-threejs (MIT);
           atmosphere after Hillaire 2020 (sebh/UnrealEngineSkyAtmosphere, MIT) and Bruneton 2008 (BSD); Preetham sky
           after Tw1ddle/Sky-Shader and the three.js Sky object (MIT); river details after Noniv/web-ocean (MIT).
+        </p>
+        <h3>Version 0.9.1</h3>
+        <p>
+          Traffic at 50 km/h by default, with a speed (up to 120 km/h, +5 km/h per lane to the left) and a density to
+          choose. A horizontal curve now runs over the approaches too. No more limit on the deck width against the skew.
+          Median lights square to the road and light pools that follow it; fills built up to the wingwalls; a sharper
+          depth buffer when zoomed out (no more flicker); the orthophoto of an imported site no longer washes out in
+          the afternoon sun.
         </p>
         <h3>Version 0.9.0</h3>
         <p>

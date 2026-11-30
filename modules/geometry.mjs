@@ -46,6 +46,9 @@ export const defaults = {
   laneWidth: 3.5,
   movingTraffic: true,
   trafficMode: 'vehicles',
+  // 0.9.1: traffic speed on the right-hand lane (km/h; +5 km/h per lane to its left) and density (vehicles per km and lane).
+  trafficSpeed: 50,
+  trafficDensity: 15,
   waterStyle: 'glossy',
   skyMode: 'clouds',
   // 0.6.7: Medium (balanced) by default for every example; the atmospheric haze option is gone.
@@ -478,6 +481,8 @@ export function validate(raw) {
     gussetLength: [0.3, 6],
     gussetHeight: [0.1, 2],
     medianTreeSpacing: [0, 30],
+    trafficSpeed: [10, 120],
+    trafficDensity: [0, 40],
     laneCount: [0, 8],
     sidewalkWidth: [0.5, 6],
     boxTopWidth: [0.8, 15],
@@ -704,8 +709,8 @@ export function validate(raw) {
     throw Error(`Increase the curve radius to at least ${Math.ceil(c.width / 2 + 12)} m for this deck width.`);
   if (c.curved && totalLength(c) / c.radius > 2.2)
     throw Error('Increase the curve radius: total turning angle must stay below 126 degrees.');
-  if (c.width * Math.abs(Math.tan(rad(c.skew))) > Math.min(...c.spans.map(s => s.length)) * 0.85)
-    throw Error('Skew is too large for the span length and deck width.');
+  // 0.9.1: no more limit on width × tan(skew) against the span (it came from the girders and blocked a 40 m wide
+  // rigid frame at -18° over 15 m); the support lines stay parallel, so every span keeps its length at any offset.
   for (let i = 1; i < c.spans.length; i++)
     if (
       c.spans[i].obstacle === 'water' &&
@@ -734,10 +739,18 @@ export function validate(raw) {
   c.twin = cleanTwin(c.twin, c);
   return c;
 }
+// 0.9.1: a horizontal curve runs over the whole road, bridge and approaches (the approaches used to leave on tangents).
+// The arc is centred on the bridge and stops at ±ARC_TURN rad from its middle (or at the bridge ends when the bridge
+// alone turns more), then the road goes on along tangents: a small radius never winds the road onto itself.
+const ARC_TURN = 1.1;
+export const arcHalf = c => {
+  const L = totalLength(c);
+  return Math.max(L / 2, Math.min(L / 2 + c.approach + 18, ARC_TURN * c.radius));
+};
 export function frame(c, s, u = 0) {
   const L = totalLength(c);
-  if (c.curved && (s < 0 || s > L)) {
-    const end = s < 0 ? 0 : L,
+  if (c.curved && Math.abs(s - L / 2) > arcHalf(c)) {
+    const end = L / 2 + Math.sign(s - L / 2) * arcHalf(c),
       f = frame(c, end, u);
     return { ...f, x: f.x + (s - end) * f.tx, z: f.z + (s - end) * f.tz };
   }
@@ -757,15 +770,34 @@ export function frame(c, s, u = 0) {
   };
 }
 export function alignmentStation(c, x, z) {
+  return alignmentInverse(c)(x, z).s;
+}
+// 0.9.1: (x, z) -> { s, u }: station and offset (to the right) of a scene point, the inverse of frame() over the arc
+// and its tangents. Built once per configuration for hot loops (no frame() call per point).
+const inverses = new WeakMap();
+export function alignmentInverse(c) {
+  // cached per configuration object (a rebuild gets a new one): hot callers call alignmentStation per point
+  let inv = inverses.get(c);
+  if (!inv || inv.key !== `${c.curved} ${c.radius} ${c.direction} ${c.approach} ${totalLength(c)}`)
+    inverses.set(c, (inv = { key: `${c.curved} ${c.radius} ${c.direction} ${c.approach} ${totalLength(c)}`, fn: makeInverse(c) }));
+  return inv.fn;
+}
+function makeInverse(c) {
   const L = totalLength(c);
-  if (!c.curved) return x + L / 2;
-  const a = frame(c, 0),
-    b = frame(c, L),
-    before = (x - a.x) * a.tx + (z - a.z) * a.tz,
-    after = (x - b.x) * b.tx + (z - b.z) * b.tz;
-  if (before < 0) return before;
-  if (after > 0) return L + after;
-  return Math.atan2(x, c.radius - c.direction * z) * c.radius + L / 2;
+  if (!c.curved) return (x, z) => ({ s: x + L / 2, u: z });
+  const h = arcHalf(c),
+    R = c.radius,
+    D = c.direction,
+    a = frame(c, L / 2 - h),
+    b = frame(c, L / 2 + h);
+  return (x, z) => {
+    const before = (x - a.x) * a.tx + (z - a.z) * a.tz,
+      after = (x - b.x) * b.tx + (z - b.z) * b.tz,
+      s = before < 0 ? L / 2 - h + before : after > 0 ? L / 2 + h + after : Math.atan2(x, R - D * z) * R + L / 2,
+      t = (Math.min(Math.max(s, L / 2 - h), L / 2 + h) - L / 2) / R;
+    // frame at the clamped station: point (R sin t, D R (1 - cos t)), normal (-D sin t, cos t)
+    return { s, u: (x - R * Math.sin(t)) * -D * Math.sin(t) + (z - D * R * (1 - Math.cos(t))) * Math.cos(t) };
+  };
 }
 export function profile(c, s) {
   const L = totalLength(c);

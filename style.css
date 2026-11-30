@@ -1831,17 +1831,6 @@ body.panel-collapsed .panel-toggle {
   display: none;
 }
 
-/* Messages along the edges of the view. */
-.navigation-hint {
-  position: absolute;
-  left: 14px;
-  bottom: 10px;
-  margin: 0;
-  color: #d6e6ec;
-  font-size: 0.72rem;
-  text-shadow: 0 1px 3px #0b1f2e;
-  pointer-events: none;
-}
 /* 0.7.3 · Credit of the terrain image, bottom right like a map attribution. */
 .site-credit {
   position: absolute;
@@ -1881,10 +1870,6 @@ body.panel-collapsed .panel-toggle {
   font-size: 0.8rem;
   line-height: 1.45;
   color: var(--ink);
-}
-.section-view .navigation-hint,
-#viewport:has(#perf-hud:not([hidden])) .navigation-hint {
-  display: none;
 }
 .drive-status {
   position: absolute;
@@ -1944,8 +1929,7 @@ body.panel-collapsed .panel-toggle {
 /* Focus: the scene takes the whole window; the dock stays, since Focus is in it. */
 body.focus-mode .topbar,
 body.focus-mode .sidebar,
-body.focus-mode .panel-toggle,
-body.focus-mode .navigation-hint {
+body.focus-mode .panel-toggle {
   display: none;
 }
 body.focus-mode .workspace {
@@ -1981,9 +1965,6 @@ body.focus-mode .dock-panel {
   .time-bar {
     width: min(300px, calc(100vw - 16px));
     max-height: calc(min(66svh, 128vw) - 56px);
-  }
-  .navigation-hint {
-    display: none;
   }
   #feedback {
     left: 8px;
@@ -2036,7 +2017,6 @@ body.sketchy-game .topbar,
 body.sketchy-game .sidebar,
 body.sketchy-game .panel-toggle,
 body.sketchy-game .hud,
-body.sketchy-game .navigation-hint,
 body.sketchy-game .elevation-dims,
 body.sketchy-game #restore-bar {
   display: none;

@@ -2,10 +2,10 @@
 import * as T from 'three';
 import { kenneyGeometry, kenneySize, buildingStyles } from './kenney-scene.mjs';
 import { makeTrain } from './trains.mjs';
-import { alignmentStation, crossAt, frame, girderDepth, profile, totalLength, stations, supportStation, waterGroups } from './geometry.mjs';
-import { beam, box, seeded, soffitAt } from './sections.mjs';
+import { alignmentInverse, alignmentStation, crossAt, frame, girderDepth, profile, totalLength, stations, supportStation, waterGroups } from './geometry.mjs';
+import { beam, box, seeded, soffitAt, WING_THICKNESS, wingLine } from './sections.mjs';
 import { roadsideGuardrail } from './railings.mjs';
-import { positionVehicle, vehicle } from './traffic.mjs';
+import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { trafficKind } from './vehicles.mjs';
 import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds } from './grass.mjs';
 import { buildMist } from './mist.mjs';
@@ -219,11 +219,10 @@ export function terrainSampler(c) {
         k = f * f * (3 - 2 * f);
       return hash(i) * (1 - k) + hash(i + 1) * k;
     };
+  const coords = alignmentInverse(c); // 0.9.1: the offset u follows a curve over the approaches too
   return (x, z) => {
     const floor = natural(x, z),
-      s = alignmentStation(c, x, z),
-      f = frame(c, Math.max(0, Math.min(L, s))),
-      u = (x - f.x) * f.nx + (z - f.z) * f.nz,
+      { s, u } = coords(x, z),
       start = supportStation(c, 0, u) + 0.9,
       end = supportStation(c, L, u) - 0.9;
     // MSE walls retain the approach fill; surrounding ground stays at the valley floor beside them.
@@ -393,9 +392,13 @@ export function approachSurfaces(c, extent = 0) {
     }
     let outer = end - toward * Math.max(c.approach + 18, ...corners.map(p => Math.abs(p.station - end) + 8));
     if (extent) {
-      const target = end === 0 ? -extent / 2 : extent / 2,
+      const target = end === 0 ? -extent / 2 : extent / 2;
+      // 0.9.1: a few Newton steps, the approach may now be curved
+      let at = frame(c, outer);
+      for (let i = 0; i < 4; i++) {
+        outer += (target - at.x) / Math.max(0.1, at.tx);
         at = frame(c, outer);
-      outer += (target - at.x) / Math.max(0.1, at.tx);
+      }
       const edgeX = [-c.width / 2, c.width / 2].map(u => frame(c, supportStation(c, outer, u), u).x);
       const shortfall = end === 0 ? Math.max(...edgeX) - target : target - Math.min(...edgeX);
       outer += ((end === 0 ? -1 : 1) * Math.max(0, shortfall + 0.05)) / Math.max(0.1, at.tx);
@@ -417,25 +420,40 @@ export function approachSurfaces(c, extent = 0) {
         b = Math.max(outer, corner.station);
       for (let s = a; s < b; s += 1) {
         const p = apex(s, half * side),
-          q = apex(Math.min(b, s + 1), half * side);
-        local.push([p.p, q.p, toe(q.p, q.f.nx * side, q.f.nz * side), toe(p.p, p.f.nx * side, p.f.nz * side)]);
+          q = apex(Math.min(b, s + 1), half * side),
+          face = [p.p, q.p, toe(q.p, q.f.nx * side, q.f.nz * side), toe(p.p, p.f.nx * side, p.f.nz * side)];
+        face.side = side;
+        local.push(face);
       }
       for (let i = 0; i < 24; i++) {
         const cone = [corner.p, corner.ring[i], corner.ring[i + 1]];
         cone.finish = c.approachConeMaterial;
+        cone.side = side;
         local.push(cone);
       }
     }
+    // 0.9.1: with wingwalls in (or near) the abutment plane, the side slopes and cones of each corner come up to the back
+    // face of the wall of that side (they stopped at the support line, 0.45 m behind it: a strip of bare ground).
+    const wingPlanes = slopedWings(c)
+      ? Object.fromEntries(
+          [-1, 1].map(side => {
+            const w = wingLine(c, end, side),
+              b = [w.root[0] - w.toSpan[0] * (WING_THICKNESS / 2), w.root[2] - w.toSpan[1] * (WING_THICKNESS / 2)];
+            return [side, p => (p[0] - b[0]) * w.toSpan[0] + (p[2] - b[1]) * w.toSpan[1]];
+          }),
+        )
+      : null;
     // Clip numerical/curve overshoot at the same abutment plane.
     for (const face of local) {
       const clipped = [];
       // 0.9.0: wingwalls in the abutment plane hold the corner cones back to that plane.
-      const limit = face.finish && !slopedWings(c) ? frontReach : 0;
+      const limit = face.finish && !slopedWings(c) ? frontReach : 0,
+        cut = wingPlanes && face.side ? wingPlanes[face.side] : p => intrusion(p) - limit;
       for (let i = 0; i < face.length; i++) {
         const p = face[i],
           q = face[(i + 1) % face.length],
-          dp = intrusion(p) - limit,
-          dq = intrusion(q) - limit;
+          dp = cut(p),
+          dq = cut(q);
         if (dp <= 1e-7) clipped.push(p);
         if (dp > 1e-7 !== dq > 1e-7) {
           const t = dp / (dp - dq);
@@ -647,7 +665,7 @@ function addPrism(parent, mat, o, halfLength, section) {
 // Settings that never move the ground, fills, supports or roads; any other change rescatters the meadow.
 const cosmeticKeys = new Set([
   'version', 'name', 'steelColor', 'fasciaColor', 'barrierType', 'leftRailing', 'rightRailing', 'sidewalkRailing',
-  'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic',
+  'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity',
   'waterStyle', 'skyMode', 'renderQuality', 'fog', 'weather', 'background', 'timeOfDay', 'timeFlow', 'trainStyle',
   'centreLine', 'concreteFinish', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
   // Pier details: the meadow clearance around supports depends only on the support lines.
@@ -757,15 +775,23 @@ function importedTerrain(c, m, parent, dem, ground, footprints, earthwork) {
         const v = Math.sin((c.seed + 1) * 12.9898 + index * 78.233 + n * 37.719) * 43758.5453;
         return v - Math.floor(v);
       },
-      gap = 38 + 30 * roll(1),
-      speed = 26 + 12 * roll(2);
-    for (let lane = 0; lane < lanes; lane++)
-      for (let s = -route.halfLength + 8 + gap * roll(3 + lane); s < route.halfLength - 8 && count < 80; s += gap * (0.7 + 0.6 * roll(count + 9))) {
-        const u = -route.width / 2 + (route.width * (lane + 0.5)) / lanes,
-          kind = ['sedan', 'suv', 'van', 'hatchback', 'pickup'][Math.floor(roll(count * 3 + 5) * 5)];
-        vehicle(parent, m, c, s, u, kind, mesh.userData.oneway ? mesh.userData.oneway > 0 : u >= 0, route, { speed: speed * (1 + 0.1 * lane) });
+      // 0.9.1: the chosen density (vehicles per km and lane) and speed, +5 km/h per lane to the left of the right-hand one
+      gap = 1000 / Math.max(c.trafficDensity, 1e-6),
+      oneway = mesh.userData.oneway,
+      us = Array.from({ length: lanes }, (_, lane) => -route.width / 2 + (route.width * (lane + 0.5)) / lanes),
+      forwardAt = u => (oneway ? oneway > 0 : u >= 0);
+    if (!(c.trafficDensity > 0)) return;
+    for (let lane = 0; lane < lanes; lane++) {
+      const u = us[lane],
+        forward = forwardAt(u),
+        // u > 0 is the right of a vehicle that follows the drawing direction
+        rank = us.filter(v => forwardAt(v) === forward && (forward ? v > u : v < u)).length;
+      for (let s = -route.halfLength + 8 + gap * roll(3 + lane); s < route.halfLength - 8 && count < 160; s += gap * (0.75 + 0.5 * roll(count + 9))) {
+        const kind = ['sedan', 'suv', 'van', 'hatchback', 'pickup'][Math.floor(roll(count * 3 + 5) * 5)];
+        vehicle(parent, m, c, s, u, kind, forward, route, { speed: rankSpeed(c, rank) });
         count++;
       }
+    }
   });
   // 0.8.1: 3D buildings from QuickerAtlas (OpenFreeMap), white for now; off the modelled bridge and its fills. Hidden by
   // the "3D buildings" box of the site panel (dem.showBuildings: the mesh is kept, only its visibility changes).
@@ -1078,12 +1104,18 @@ export function addEnvironment(c, m, parent, fills) {
       else dashes(m.yellow);
       roadsideGuardrail(parent, m, c, -halfLength, halfLength, o.width / 2 + 0.35, o);
       roadsideGuardrail(parent, m, c, -halfLength, halfLength, -o.width / 2 - 0.35, o);
+      // 0.9.1: each of the two lanes is filled at the chosen density (it used to carry one vehicle).
       if (c.showTraffic && o.width >= 6.4)
-        for (const t of [-halfLength * 0.6, halfLength * 0.6]) {
+        for (const t of [-1, 1]) {
           const dir = divided ? forward : t < 0,
             lane = divided ? (t < 0 ? 1 : -1) * (dir ? 1 : -1) : dir ? 1 : -1,
-            kind = t < 0 ? 'car' : trafficKind(Math.round(o.x * 7 + c.seed));
-          vehicle(parent, m, c, t, (lane * o.width) / 4, kind, dir, o);
+            roll = n => {
+              const v = Math.sin((c.seed + 1) * 12.9898 + o.x * 0.731 + t * 5.3 + n * 37.719) * 43758.5453;
+              return v - Math.floor(v);
+            },
+            kind = k => (k === 0 && t < 0 ? 'car' : trafficKind(Math.round(o.x * 7 + c.seed) + k * 5 + (t > 0 ? 2 : 0)));
+          for (const v of laneFill(-halfLength, halfLength, c.trafficDensity, kind, roll, 20))
+            vehicle(parent, m, c, v.s, (lane * o.width) / 4, v.type, dir, o);
         }
     } else {
       box(parent, m.sand, ...world(o, 0, 0, o.elevation - 0.1), 2 * halfLength, 0.2, o.width, o.yaw);

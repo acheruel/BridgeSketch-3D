@@ -3,7 +3,7 @@
 // DTM so the approach fills, road cuts and abutments sit on it, and (b) the meshes: a multi-resolution height field,
 // water surfaces from the water zones, road ribbons and forest placement. terrain.mjs wires them into addEnvironment.
 import * as T from 'three';
-import { crossAt, frame, girderDepth, girderTop, profile, slopedWings, stations, supportStation, totalLength } from './geometry.mjs';
+import { alignmentInverse, crossAt, frame, girderDepth, girderTop, profile, slopedWings, stations, supportStation, totalLength } from './geometry.mjs';
 import { packetToScene, sceneToPacket } from './terrain-packet.mjs';
 import { ROAD_RAISE, approachLink, linkBlend, roadIndex, roadLanes, roadPath, roadProfile, underpassLevels } from './road-path.mjs';
 
@@ -474,21 +474,7 @@ export function demGround(c, dem) {
   return ground;
 }
 // 0.9.0: bridge coordinates (station s along the alignment, u to the right) of a scene point, as makeGround uses them.
-function bridgeCoords(c) {
-  const L = totalLength(c),
-    A = frame(c, 0),
-    B = frame(c, L),
-    D = c.direction,
-    R = c.radius;
-  return (x, z) => {
-    if (!c.curved) return { s: x + L / 2, u: z };
-    const before = (x - A.x) * A.tx + (z - A.z) * A.tz,
-      after = (x - B.x) * B.tx + (z - B.z) * B.tz,
-      s = before < 0 ? before : after > 0 ? L + after : Math.atan2(x, R - D * z) * R + L / 2,
-      t = (clamp(s, 0, L) - L / 2) / R;
-    return { s, u: (x - R * Math.sin(t)) * -D * Math.sin(t) + (z - D * R * (1 - Math.cos(t))) * Math.cos(t) };
-  };
-}
+const bridgeCoords = c => alignmentInverse(c);
 // Underside of the deck at station s (lowest across the width), for clearances.
 const UNDERPASS_CLEARANCE = 4.5;
 function soffitLevel(c, s) {
@@ -604,10 +590,8 @@ function makeGround(c, dem) {
     LAT = 120;
   // Hot path (about 150 000 calls per rebuild): the alignment frames are computed here without allocation, and the support
   // lines (skew, curve) come from a table over u, linear in between.
-  const A = frame(c, 0),
-    B = frame(c, L),
-    D = c.direction,
-    R = c.radius,
+  // 0.9.1: alignmentInverse follows the arc over the approaches too
+  const coords = alignmentInverse(c),
     U0 = -(half + LAT),
     STEP = 0.5,
     table = [0, L].map(end => Array.from({ length: Math.ceil((2 * (half + LAT)) / STEP) + 2 }, (_, i) => supportStation(c, end, U0 + i * STEP))),
@@ -626,20 +610,7 @@ function makeGround(c, dem) {
     linkBench = links?.any ? links.bench : null;
   return (x, z) => {
     let h = raw(x, z);
-    let s, u;
-    if (!c.curved) {
-      s = x + L / 2;
-      u = z;
-    } else {
-      const before = (x - A.x) * A.tx + (z - A.z) * A.tz,
-        after = (x - B.x) * B.tx + (z - B.z) * B.tz;
-      s = before < 0 ? before : after > 0 ? L + after : Math.atan2(x, R - D * z) * R + L / 2;
-      const t = (clamp(s, 0, L) - L / 2) / R,
-        fx = R * Math.sin(t),
-        fz = D * R * (1 - Math.cos(t));
-      // Normal (-tz, tx) with t = (cos, d sin): n = (-d sin, cos).
-      u = (x - fx) * -D * Math.sin(t) + (z - fz) * Math.cos(t);
-    }
+    const { s, u } = coords(x, z);
     const au = Math.abs(u);
     // 0.9.0: the opening under the deck (between the abutment faces) is cleared of the measured embankment.
     if (trough) h += trough(s, u);

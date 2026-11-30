@@ -15,6 +15,7 @@ import { crossAt, frame, profile, totalLength, vehicleFits } from './geometry.mj
 // configuration of bridge A: the traffic of bridge B kept the grade (and length) of A.
 const owner = new WeakMap();
 // extra.path: { min, max, lift } keeps a rider on a sidewalk (u limits, height above the road); extra.speed in km/h.
+// 0.9.1: extra.fitAt: station of the lane check when s lies on a road that continues the approach.
 export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = {}) {
   if (!c.showTraffic) return;
   if (type === 'car') type = 'sedan';
@@ -25,7 +26,7 @@ export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = 
         ? Math.abs(u) + d.halfWidth <= road.width / 2 - 0.2
         : path
           ? u - d.halfWidth >= path.min - 1e-6 && u + d.halfWidth <= path.max + 1e-6
-          : vehicleFits(c, s, u, d.halfLength, d.halfWidth);
+          : vehicleFits(c, extra.fitAt ?? s, u, d.halfLength, d.halfWidth);
   if (!fits(dimensions)) {
     if (path) return;
     type = c.trafficMode === 'cyclists' && !road ? 'cyclist' : 'sedan';
@@ -50,7 +51,7 @@ export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = 
     road: road ?? null,
     halfLength: dimensions.halfLength,
     halfWidth: dimensions.halfWidth,
-    speed: extra.speed ?? (type === 'cyclist' ? 17 : 30),
+    speed: extra.speed ?? (type === 'cyclist' ? 17 : c.trafficSpeed ?? 50),
     path,
   };
   group.userData.route = route;
@@ -67,6 +68,31 @@ export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = 
   traffic.add(group);
   return group;
 }
+
+// 0.9.1: one lane of the run [start, end] filled at `density` vehicles per km: about evenly spaced (±25 %), never closer
+// than their half lengths + 4 m, across the wrap from the last vehicle back to the first too (equal speeds in a lane
+// keep these gaps). kind(k) gives the type of the k-th vehicle, roll(n) a number in [0, 1).
+export function laneFill(start, end, density, kind, roll, max = Infinity) {
+  const out = [];
+  if (!(density > 0) || !(end - start > 12)) return out;
+  const gap = 1000 / density,
+    half = type => vehicleDimensions(type === 'car' ? 'sedan' : type).halfLength;
+  let s = start + Math.min(gap, end - start) * roll(0);
+  for (let k = 0; out.length < max; k++) {
+    const type = kind(k),
+      h = half(type),
+      prev = out.at(-1);
+    if (prev) s = Math.max(s, prev.s + prev.h + h + 4);
+    // the wrap: room behind the first vehicle once this one runs past the end of the run
+    if (s + h > end || (out.length && out[0].s - start + (end - s) < out[0].h + h + 4)) break;
+    out.push({ s, type, h });
+    s += gap * (0.75 + 0.5 * roll(k + 1));
+  }
+  return out;
+}
+// 0.9.1: speeds in km/h: the chosen traffic speed on the right-hand lane, +5 km/h for each lane to its left in the
+// same direction (rank 0 = right-hand lane).
+export const rankSpeed = (c, rank) => (c.trafficSpeed ?? 50) + 5 * rank;
 
 export function positionVehicle(group, c) {
   const { s, u, forward, road, halfLength, halfWidth, verticalOffset = 0 } = group.userData.route;
@@ -121,7 +147,9 @@ export function positionVehicle(group, c) {
     Math.atan(road ? 0 : (profile(c, s + 0.1) - profile(c, s - 0.1)) / 0.2) * (forward ? 1 : -1),
   );
   group.visible = road
-    ? group.userData.route.type !== 'train' || Math.abs(s) <= road.halfLength + halfLength
+    ? group.userData.route.type === 'train'
+      ? Math.abs(s) <= road.halfLength + halfLength
+      : Math.abs(s) <= road.halfLength - halfLength
     : path
       ? s >= -c.approach - 17 && s <= totalLength(c) + c.approach + 17
       : vehicleFits(c, s, u, halfLength, halfWidth) ||
@@ -137,19 +165,20 @@ export function animateTraffic(model, dt) {
     const c = owner.get(group) ?? model.config;
     // 0.6.6: a vehicle Sketchy bonked in free roam flies on its own for a few seconds.
     if (group.userData.bonked) continue;
+    // 0.9.1: one wrap range per lane, whatever the vehicle length (laneFill spaces the vehicles over exactly this range);
+    // a vehicle that overhangs the end of its road is hidden by positionVehicle. The range used to shrink by each
+    // vehicle's half length: long and short vehicles of a lane wrapped with different periods and ran into each other.
     const r = group.userData.route,
-      reach = r.road
-        ? r.road.halfLength + (r.type === 'train' ? r.halfLength : -r.halfLength)
-        : c.approach + 17 - r.halfLength;
+      reach = r.road ? r.road.halfLength + (r.type === 'train' ? r.halfLength : 0) : c.approach + 17;
     const gap = r.offscreenGap ?? 0,
       // 0.7.1: deck traffic runs to the far end of the roads that continue the approaches
-      more = (link, plain) => (!r.road && link ? c.approach + 18 + link.length - r.halfLength : plain),
+      more = (link, plain) => (!r.road && link ? c.approach + 18 + link.length : plain),
       start = r.road ? -reach - (r.forward ? 0 : gap) : -more(r.ext?.start, reach),
       end = r.road ? reach + (r.forward ? gap : 0) : totalLength(c) + more(r.ext?.end, reach),
       range = end - start;
     if (range <= 0) continue;
     // Equal speeds preserve spacing in each lane; traffic wraps at the scenery edge.
-    const step = (dt * (r.speed ?? 30)) / 3.6;
+    const step = (dt * (r.speed ?? c.trafficSpeed ?? 50)) / 3.6;
     r.s = start + ((((r.s + (r.forward ? 1 : -1) * step - start) % range) + range) % range);
     positionVehicle(group, c);
     // Cyclists pedal and their wheels turn with the distance travelled.

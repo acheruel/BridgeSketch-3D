@@ -97,6 +97,44 @@ function radialTexture() {
   return radial;
 }
 
+// 0.9.1: street-light pools draped on the road: a grid over each pool, every vertex 3 cm above the road surface (grade,
+// crossfall, crown, curve), cut at the road edges. The flat discs of 0.9.0 sank under the road on a grade or across the
+// crown (dark patches) and stood out at its edges. One geometry for all the pools, the radial texture in uv.
+function roadPools(c, pools, layout, start, end) {
+  const N = 12,
+    pos = [],
+    uv = [],
+    index = [];
+  for (const { q, u, r } of pools) {
+    const u0 = Math.max(u - r, layout.roadMin),
+      u1 = Math.min(u + r, layout.roadMax),
+      s0 = Math.max(q - r, start),
+      s1 = Math.min(q + r, end);
+    if (u1 <= u0 || s1 <= s0) continue;
+    const first = pos.length / 3;
+    for (let i = 0; i <= N; i++)
+      for (let j = 0; j <= N; j++) {
+        const s = s0 + ((s1 - s0) * i) / N,
+          w = u0 + ((u1 - u0) * j) / N,
+          f = frame(c, s, w);
+        pos.push(f.x, profile(c, s) + crossAt(c, w) + 0.03, f.z);
+        uv.push(0.5 + (s - q) / (2 * r), 0.5 + (w - u) / (2 * r));
+      }
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < N; j++) {
+        const a = first + i * (N + 1) + j;
+        index.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1);
+      }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
 export function buildLighting(c, m, ranges) {
   const group = new T.Group();
   group.name = 'Bridge lighting';
@@ -135,6 +173,17 @@ export function buildLighting(c, m, ranges) {
       f = frame(c, q, u);
     return { x: f.x, y: profile(c, q) + crossAt(c, u) + y, z: f.z, yaw: -Math.atan2(f.tz, f.tx) };
   };
+  // 0.9.1: a pole is rigid and square to the road: its heads stand at the station of its base, at the base level + the
+  // kit height. They were placed with the support skew at their own offset (onDeck), so on a skewed bridge the glows and
+  // light pools slid along the road away from the arms.
+  const onPole = (q, u, du, y) => {
+    const f = frame(c, q, u + du);
+    return { x: f.x, y: profile(c, q) + crossAt(c, u) + y, z: f.z };
+  };
+  // Light pool on the road surface: station, offset of its centre, radius.
+  const roadPool = (q, u, r) => ({ q, u, r });
+  const layout = roadLayout(c),
+    poolR = Math.min(20, Math.max(12, 0.55 * spacing));
   const poles = [];
   // Street light poles as three instanced meshes (metal, heads, lenses).
   const addPoles = kit => {
@@ -163,18 +212,19 @@ export function buildLighting(c, m, ranges) {
     // 0.9.0: double-arm poles on the median island or barrier, one arm over each carriageway. On the approaches
     // only where the median continues.
     const kit = doubleLightGeometry(),
-      layout = roadLayout(c),
       u = layout.medianCentre,
       // On the 1.10 m median barrier, or on the 200 mm island (both measured from the road surface).
       mount = c.medianType === 'barrier' ? 1.1 : 0.2,
       [from, to] = c.medianApproach ? [start, end] : [0, L];
     for (let s = from + 4; s < to - 4 + 1e-6; s += spacing) {
-      const base = onDeck(s, u, mount),
-        f = frame(c, supportStation(c, s, u));
+      const q = supportStation(c, s, u),
+        base = onPole(q, u, 0, mount),
+        f = frame(c, q);
       poles.push({ x: base.x, y: base.y, z: base.z, yaw: -Math.atan2(f.nz, f.nx) });
       for (const side of [-1, 1]) {
-        heads.push(onDeck(s, u + side * kit.tip[0], mount + kit.tip[1]));
-        pools.push({ ...onDeck(s, u + side * 3.4, 0.03), r: 13 });
+        heads.push(onPole(q, u, side * kit.tip[0], mount + kit.tip[1]));
+        // centred a little beyond the head, over the middle of the carriageway
+        pools.push(roadPool(q, u + side * (kit.tip[0] + 1.5), poolR));
       }
     }
     addPoles(kit);
@@ -186,20 +236,21 @@ export function buildLighting(c, m, ranges) {
         const type = side < 0 ? c.leftRailing : c.rightRailing,
           walk = c.sidewalkSide === 'both' || c.sidewalkSide === (side < 0 ? 'left' : 'right'),
           mount = isConcrete(type) ? barrierHeight(type) - c.asphalt : CURB_HEIGHT - c.asphalt + (walk ? 0.03 : 0),
-          base = onDeck(s, side * (half - 0.2), mount),
-          head = onDeck(s, side * (half - 0.2 - kit.tip[0]), mount + kit.tip[1]);
+          u = side * (half - 0.2),
+          q = supportStation(c, s, u),
+          base = onPole(q, u, 0, mount),
+          head = onPole(q, u, -side * kit.tip[0], mount + kit.tip[1]);
         // Arm towards the road: local +x points across the deck, away from this edge.
-        const f = frame(c, supportStation(c, s, side * (half - 0.2)));
+        const f = frame(c, q);
         poles.push({ x: base.x, y: base.y, z: base.z, yaw: -Math.atan2(-side * f.nz, -side * f.nx) });
         heads.push(head);
-        pools.push({ ...onDeck(s, side * (half - 3.6), 0.03), r: 13 });
+        pools.push(roadPool(q, u - side * (kit.tip[0] + 1.5), poolR));
       }
     addPoles(kit);
   } else {
     // Handrail LEDs: short bars underneath each 20C top rail or SDC inner handrail, lighting the deck edge.
     // On the approaches only where the railings continue there.
-    const [from, to] = c.approachBarrier === 'extend' ? [start, end] : [0, L],
-      layout = roadLayout(c);
+    const [from, to] = c.approachBarrier === 'extend' ? [start, end] : [0, L];
     for (const side of [-1, 1].filter(
       side =>
         ['20C', 'SDC'].includes(side < 0 ? c.leftRailing : c.rightRailing) &&
@@ -222,16 +273,17 @@ export function buildLighting(c, m, ranges) {
         pools.push({ ...onDeck(s, poolU, (walk ? sidewalkTop(c.asphalt, face, poolU) : 0) + 0.03), r: 1.8 });
       }
   }
-  const disc = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
-    pooled = new T.InstancedMesh(disc, pool, pools.length),
+  const disc = handrail ? new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2) : roadPools(c, pools, layout, start, end),
+    pooled = handrail ? new T.InstancedMesh(disc, pool, pools.length) : new T.Mesh(disc, pool),
     dummy = new T.Object3D();
-  pools.forEach((p, i) => {
-    dummy.position.set(p.x, p.y, p.z);
-    dummy.rotation.set(0, p.yaw, 0);
-    dummy.scale.set(p.r, 1, p.r);
-    dummy.updateMatrix();
-    pooled.setMatrixAt(i, dummy.matrix);
-  });
+  if (handrail)
+    pools.forEach((p, i) => {
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.yaw, 0);
+      dummy.scale.set(p.r, 1, p.r);
+      dummy.updateMatrix();
+      pooled.setMatrixAt(i, dummy.matrix);
+    });
   pooled.name = 'Light pools';
   pooled.renderOrder = 2;
   pooled.frustumCulled = false;

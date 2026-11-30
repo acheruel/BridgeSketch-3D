@@ -10,7 +10,7 @@
 //
 // Coordinates: the project frame of the road profile (File › Road profile…), metres, Z up; X east, Y north.
 import * as T from 'three';
-import { alignmentStation, stations, totalLength, steelFinishes } from './geometry.mjs';
+import { alignmentInverse, alignmentStation, stations, totalLength, steelFinishes } from './geometry.mjs';
 import { concreteFinishes } from './materials.mjs';
 import { FRONT_FACE, projectFrame } from './road-profile.mjs';
 
@@ -307,17 +307,9 @@ function colourOf(c, mat, material) {
   return MATERIAL_INFO[mat]?.colour ?? (material?.color ? '#' + material.color.getHexString() : '#a5a397');
 }
 
+// Side of the centre line, signed like u (+ to the right of increasing stations); 0.9.1: arc over the approaches.
 function sideOf(c, x, z) {
-  const s = alignmentStation(c, x, z),
-    // Lateral offset from the centre line, signed like u (+ to the right of increasing stations).
-    L = totalLength(c);
-  if (!c.curved) return Math.sign(z) || 1;
-  const t = (Math.max(0, Math.min(L, s)) - L / 2) / c.radius,
-    cx = c.radius * Math.sin(t),
-    cz = c.direction * c.radius * (1 - Math.cos(t)),
-    nx = -c.direction * Math.sin(t),
-    nz = Math.cos(t);
-  return Math.sign((x - cx) * nx + (z - cz) * nz) || 1;
+  return Math.sign(alignmentInverse(c)(x, z).u) || 1;
 }
 
 // Weld one mesh (0.1 mm) into project coordinates; each mesh stays its own shell, so touching members never share

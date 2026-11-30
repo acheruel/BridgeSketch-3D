@@ -625,6 +625,22 @@ function readForm() {
       : el.value;
   return raw;
 }
+// 0.9.1: the orthophoto draped on an imported site already carries the light and shade of its own sun. Lit like any
+// albedo by the scene's sun, sky, fill and environment light (about twice the light of a plain texture at noon), it
+// washed out to white in the afternoon. Its colour is scaled so that open, sunlit flat ground renders close to the
+// photo; when the scene light is low (sunset, night) the scale stays at 1 and the image darkens with the scene.
+const IMAGERY_LIGHT = 0.85;
+function tuneImagery() {
+  if (!model || !scene?.userData.lights) return;
+  // looked up each time (cheap): the terrain material can be replaced without a new model
+  const mesh = model.root.getObjectByName('Imported terrain'), // the root holds every bridge (the site is A's)
+    imagery = mesh?.material?.map ? mesh.material : null;
+  if (!imagery) return;
+  const { hemi, sun, fill, rim } = scene.userData.lights,
+    up = light => Math.max(0, light.position.y / (light.position.length() || 1)),
+    light = (sun.intensity * up(sun) + hemi.intensity + fill.intensity * up(fill) + rim.intensity * up(rim)) / Math.PI + 0.6 * scene.environmentIntensity;
+  imagery.color.setScalar(Math.min(1, IMAGERY_LIGHT / Math.max(light, 1e-3)));
+}
 function applyTimeOfDay(hour, flowing = false) {
   if (!scene?.userData.lights) return;
   // Sun from 06:30 to 19:30 (autumn day). Daylight follows the sun elevation, so the evening only gets darker:
@@ -705,6 +721,7 @@ function applyTimeOfDay(hour, flowing = false) {
     sky.uniforms.fogAmount.value = wet ? 0.8 : config.fog ? 0.4 + 0.25 * golden : 0;
   }
   renderer.toneMappingExposure = 0.9 + 0.28 * daylight - 0.13 * golden;
+  tuneImagery();
   $('viewport').style.setProperty('--night-factor', `${((1 - daylight) * 100).toFixed(1)}%`);
   $('timeOfDay').value = hour;
   // 0.6.5: whole minutes first, so 14:59.7 reads 15:00 rather than 14:60.
@@ -1839,6 +1856,18 @@ async function boot() {
     else if (driving) driveFrame(dt);
     else if (game) game.frame(dt);
     else controls.update(dt);
+    // 0.9.1: the near plane follows the view distance (0.1 m up close, up to 4 m from far above). With a fixed 0.1 m, the
+    // depth buffer resolved only ~10 cm at 400 m: road, median, fill tops and markings flickered when zoomed out. A low
+    // camera looking far keeps a short near plane (height above the target).
+    if (camera.isPerspectiveCamera) {
+      const reach = Math.min(camera.position.distanceTo(controls.target), 3 * Math.max(0, camera.position.y - controls.target.y)),
+        // drive, fly-through and game cameras stay close to the road: always 0.1 m
+        near = fly || driving || game ? 0.1 : T.MathUtils.clamp(0.01 * reach, 0.1, 4);
+      if (Math.abs(near - camera.near) > 0.05 * camera.near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+    }
     const moving = config.movingTraffic && config.showTraffic;
     // Moving vehicles keep their contact shadows but cast no sun shadow, so the shadow map stays static
     // (it was redrawn about 11 times a second, the main cost of moving traffic on integrated GPUs).

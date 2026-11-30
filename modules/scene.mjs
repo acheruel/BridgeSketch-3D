@@ -69,6 +69,7 @@ import {
   steelSection,
   supportBasis,
   supportPoint,
+  wingLine,
   seeded,
   slopedWall,
   sweep,
@@ -77,7 +78,7 @@ import {
 import { barrierRail, bridgeRailing, roadsideGuardrail } from './railings.mjs';
 import { concreteBarrier, edgeWidth, isConcrete, sidewalkProfile, sidewalkTop } from './deck-profiles.mjs';
 import { bracingMember, webOffset, webStiffener } from './steel-details.mjs';
-import { vehicle } from './traffic.mjs';
+import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { buildLighting } from './lighting.mjs';
 import { addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
@@ -88,31 +89,44 @@ import { formlinerFace } from './formliner.mjs';
 const ABUTMENT_SIDE = 0.075;
 
 // 0.6.6: on two or more lanes in one direction, each lane to the left (towards the centre line) runs a little
-// faster than the one on its right: 30 km/h on the right-hand lane, +15 % per lane. One speed per lane keeps the
-// spacing, so vehicles never catch up with each other.
+// faster than the one on its right. One speed per lane keeps the spacing, so vehicles never catch up with each other.
+// 0.9.1: the chosen traffic speed (50 km/h by default) on the right-hand lane, +5 km/h per lane to its left.
 export function laneSpeed(c, lane, type = 'sedan') {
   if (type === 'cyclist') return 17;
   const forward = laneForward(c, lane),
     // 0.7.2: rank among the lanes of the same direction (lane directions can be set one by one)
     rank = Array.from({ length: c.laneCount }, (_, i) => i).filter(i => laneForward(c, i) === forward && (forward ? i > lane : i < lane)).length;
-  return 30 * (1 + 0.15 * rank);
+  return rankSpeed(c, rank);
 }
 
-// 0.7.1: traffic of bridge number `variant` (0 = the first bridge, unchanged). Deterministic: same seed, same traffic.
-export function trafficVariant(variant, seed, span, lane) {
-  if (!variant) return { kind: 0, at: null, skip: false, speed: 1 };
-  const h = n => {
-    const v = Math.sin((seed + 1) * 12.9898 + variant * 78.233 + n * 37.719) * 43758.5453;
+// 0.7.1: traffic of bridge number `variant` (0 = the first bridge). Deterministic: same seed, same traffic.
+// 0.9.1: lanes are filled by density (laneFill); roll(n) gives each lane of each bridge its own kinds and gaps, and
+// every bridge keeps the chosen speeds.
+export function trafficRoll(variant, seed, lane) {
+  return n => {
+    const v = Math.sin((seed + 1) * 12.9898 + variant * 78.233 + lane * 19.17 + n * 37.719) * 43758.5453;
     return v - Math.floor(v);
   };
-  const laneRoll = h(lane * 7 + 1);
-  return {
-    kind: 3 + Math.floor(h(span * 13 + lane * 5 + 2) * 7),
-    at: 0.15 + 0.7 * h(span * 17 + lane * 3 + 3),
-    // never an empty bridge: the first lane of the first span always keeps its vehicle
-    skip: (span > 0 || lane > 0) && h(span * 11 + lane * 19 + 4) < 0.25,
-    speed: (laneRoll < 0.5 ? 0.78 + 0.14 * laneRoll * 2 : 1.08 + 0.14 * (laneRoll - 0.5) * 2),
-  };
+}
+// 0.9.1: deck traffic over the whole run of each lane (approaches and the roads that continue them, as animateTraffic
+// drives it), `trafficDensity` vehicles per km and lane, at most MAX_DECK_VEHICLES on one bridge.
+const MAX_DECK_VEHICLES = 160;
+function addDeckTraffic(deck, m, c, layout, variant, links) {
+  if (!c.showTraffic || !layout.laneCenters.length) return;
+  const L = totalLength(c),
+    reach = c.approach + 17,
+    start = -reach - (links?.start ? 1 + links.start.length : 0),
+    end = L + reach + (links?.end ? 1 + links.end.length : 0),
+    lanes = layout.laneCenters.length,
+    max = Math.max(1, Math.floor(MAX_DECK_VEHICLES / lanes));
+  layout.laneCenters.forEach((u, lane) => {
+    const roll = trafficRoll(variant, c.seed, lane),
+      kind = k => (c.trafficMode === 'cyclists' ? 'cyclist' : trafficKind(Math.floor(roll(k * 3 + 101) * 29))),
+      forward = laneForward(c, lane);
+    // the lane check of vehicle() is made inside the bridge run (fitAt); a continuation road is placed later (route.ext)
+    for (const { s, type } of laneFill(start, end, c.trafficDensity, kind, roll, max))
+      vehicle(deck, m, c, s, u, type, forward, undefined, { speed: laneSpeed(c, lane, type), fitAt: Math.min(Math.max(s, -c.approach), L + c.approach) });
+  });
 }
 
 // site: false leaves out the terrain, water, vegetation and lighting (the IFC export needs the bridge only).
@@ -467,19 +481,8 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
         }
     }
     if (c.showTraffic) {
-      layout.laneCenters.forEach((u, lane) => {
-        // 0.7.1: a second bridge (variant) never mirrors the first one: other vehicle kinds, another place in the span,
-        // one vehicle in four left out, and a lane speed 8 to 22 % apart (one speed per lane keeps the spacing).
-        const pick = trafficVariant(variant, c.seed, i, lane),
-          type =
-            c.trafficMode === 'cyclists'
-              ? 'cyclist'
-              : trafficKind(i * c.laneCount + lane + c.seed + pick.kind),
-          s = a + (b - a) * (pick.at ?? (lane % 2 ? 0.65 : 0.35));
-        if (pick.skip) return;
-        vehicle(deck, m, c, s, u, type, laneForward(c, lane), undefined, { speed: laneSpeed(c, lane, type) * pick.speed });
-      });
-      // 0.6.6: a cyclist rides every sidewalk by default (the right-hand direction on each side).
+      // 0.9.1: lane traffic is placed by density over the whole run once the approach continuations are known
+      // (addDeckTraffic). 0.6.6: a cyclist rides every sidewalk by default (the right-hand direction on each side).
       if (c.trafficMode !== 'cyclists')
         for (const [side, on] of [
           [-1, leftSide],
@@ -704,16 +707,9 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
           // 0.9.0: wingwalls flared 60° or more turn towards the abutment line (90° = in its plane, skew included),
           // their front face flush with the abutment face, and their top follows the 2H:1V side slope of the fill
           // down to the ground (it used to stay level at deck height, whatever the length).
-          const b = supportBasis(c, s, u),
-            along = [side * b.ax, side * b.az],
-            k = Math.sin(a),
-            back = [direction * f.tx, direction * f.tz],
-            mix = [back[0] * Math.cos(a) + along[0] * k, back[1] * Math.cos(a) + along[1] * k],
-            n = Math.hypot(mix[0], mix[1]) || 1,
-            v = [mix[0] / n, mix[1] / n],
+          const { v, root } = wingLine(c, s, side),
             // Lateral run of the wall (away from the deck edge) per metre along it.
             lateral = Math.abs(v[0] * f.nx + v[1] * f.nz),
-            root = supportPoint(c, s - direction * (ABUTMENT_SEAT / 2 - 0.225) * k, u, 0),
             crest = profile(c, supportStation(c, s, u)) - 0.17 + crossAt(c, u),
             start = Math.max(0, half - 0.55 - Math.abs(u)),
             ground = terrainSampler(c),
@@ -1301,11 +1297,15 @@ export function buildBridge(c, m, { batch = true, site = true, lights = site, de
     root.add(lighting.group);
     lighting.setOn(false);
   }
+  addDeckTraffic(deck, m, c, layout, variant, links?.any ? links : null);
   const vehicles = [deck, setting].flatMap(group => group.children.find(o => o.name === 'Traffic')?.children ?? []);
   if (links?.any)
     for (const v of vehicles) {
       const r = v.userData.route;
-      if (!r.road && !r.path && r.type !== 'train') r.ext = links;
+      if (!r.road && !r.path && r.type !== 'train') {
+        r.ext = links;
+        positionVehicle(v, c); // 0.9.1: a vehicle may start on the continuation road
+      }
     }
   if (batch) {
     for (const vehicle of vehicles) {
