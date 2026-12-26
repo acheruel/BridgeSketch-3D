@@ -188,6 +188,13 @@ export function makeMaterials(onLoad = () => {}) {
         `#include <common>
 varying vec3 meadowPosition;varying vec3 meadowNormal;uniform float waterLevel,lawn,fall;
 float meadowHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+vec4 fallenLeaf(vec2 p){
+  vec2 c=floor(p),f=fract(p)-.5;float a=meadowHash(c)*6.283,b=meadowHash(c+7.3);
+  f-=(vec2(meadowHash(c+3.1),b)-.5)*.5;f=mat2(cos(a),sin(a),-sin(a),cos(a))*f;
+  float shape=1.-smoothstep(.17,.26,length(f*vec2(1.,1.7)));
+  vec3 tint=b<.35?vec3(.21,.06,.02):b<.7?vec3(.3,.16,.035):vec3(.14,.085,.045);
+  return vec4(tint*(.7+.6*meadowHash(c+5.7)),shape);
+}
 float meadowNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(meadowHash(i),meadowHash(i+vec2(1,0)),f.x),mix(meadowHash(i+vec2(0,1)),meadowHash(i+vec2(1,1)),f.x),f.y);}`,
       )
       .replace(
@@ -209,9 +216,18 @@ diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,1.12,.94),lawn);
 // Autumn: straw-gold meadow with drifts of fallen leaves (orange, rust, ochre).
 if(fall>0.){
   diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.1,.93,.62),vec3(1.,.8,.55),meadowPatch),fall);
-  float litter=smoothstep(.66,.84,meadowNoise(meadowPosition.xz*3.1))*smoothstep(.25,.65,meadowNoise(meadowPosition.xz*.19+3.));
-  vec3 leafCol=mix(vec3(.5,.16,.05),vec3(.74,.4,.08),meadowNoise(meadowPosition.xz*7.3));
-  diffuseColor.rgb=mix(diffuseColor.rgb,leafCol,fall*litter*.8);
+  // 0.10.0: single leaves close by (two layers of turned, jittered cells), their mean colour far away; the drifts mix two
+  // scales turned against each other, so no pattern repeats over a site.
+  vec2 leafAt=mat2(.83,.56,-.56,.83)*meadowPosition.xz;
+  float drifts=smoothstep(.3,.72,meadowNoise(leafAt*.031+11.)*.55+meadowNoise(meadowPosition.xz*.13+3.)*.45);
+  vec4 leafA=fallenLeaf(leafAt*6.5),leafB=fallenLeaf(meadowPosition.zx*9.+4.7);
+  float seen=1.-smoothstep(.25,.9,length(fwidth(leafAt))*6.5);
+  float cover=.1+.45*drifts;
+  vec3 mean=mix(vec3(.115,.058,.024),vec3(.15,.1,.035),meadowNoise(leafAt*.09));
+  vec3 close=diffuseColor.rgb;
+  close=mix(close,leafB.rgb*.8,leafB.a*step(fract(leafB.r*91.7),cover*.8));
+  close=mix(close,leafA.rgb,leafA.a*step(fract(leafA.r*57.3),cover));
+  diffuseColor.rgb=mix(diffuseColor.rgb,mix(mix(diffuseColor.rgb,mean,cover*.8),close,seen),fall);
 }`,
       );
   };
@@ -269,7 +285,8 @@ float soilNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mi
   };
   // Bank boulders: weathered grey stone, darker than the old sand tone that read as white dots.
   m.bankRock = material('#8a857b', 0.92);
-  m.snow = material('#d3dfe0', 1);
+  // 0.10.0: darker albedo and drifts with relief: under the noon sun the snow clipped to flat white.
+  m.snow = material('#7f8993', 1);
   m.snow.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 snowPosition;')
@@ -278,10 +295,29 @@ float soilNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mi
         '#include <begin_vertex>\nsnowPosition=(modelMatrix*vec4(transformed,1.)).xyz;',
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 snowPosition;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 snowPosition;
+float snowHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float snowNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(snowHash(i),snowHash(i+vec2(1,0)),f.x),mix(snowHash(i+vec2(0,1)),snowHash(i+vec2(1,1)),f.x),f.y);}`,
+      )
       .replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\nfloat snowGrain=fract(sin(dot(floor(snowPosition.xz*7.),vec2(127.1,311.7)))*43758.5453);float drift=sin(snowPosition.x*.22)*sin(snowPosition.z*.16);diffuseColor.rgb*=.90+.07*drift+.08*snowGrain;',
+        `#include <color_fragment>
+float snowFar=1.-smoothstep(60.,260.,length(vViewPosition));
+float drift=snowNoise(snowPosition.xz*.045)*.6+snowNoise(snowPosition.xz*.17+9.)*.4;
+diffuseColor.rgb*=mix(vec3(.84,.9,.97),vec3(1.04),drift)*(.97+.06*snowHash(floor(snowPosition.xz*7.))*snowFar);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+if(snowFar>0.){
+  // wind ripples: slope of the same noise, a few centimetres high
+  vec2 p=snowPosition.xz*vec2(.55,1.3);float h=snowNoise(p);
+  vec2 slope=vec2(snowNoise(p+vec2(.2,0.))-h,snowNoise(p+vec2(0.,.2))-h)*.9*snowFar;
+  normal=normalize(normal-(viewMatrix*vec4(slope.x,0.,slope.y,0.)).xyz);
+}`,
       );
   };
   for (const [key, snowKey] of [

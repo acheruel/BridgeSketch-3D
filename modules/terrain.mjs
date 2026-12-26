@@ -9,6 +9,7 @@ import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { trafficKind } from './vehicles.mjs';
 import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds, meadowLod, meadowTile } from './grass.mjs';
 import { buildMist } from './mist.mjs';
+import { horizonData } from './horizon.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
 import { buriedHalf, isBuried, RAIL_BED, slopedWings } from './geometry.mjs';
@@ -25,6 +26,11 @@ export const getActiveDem = () => activeDem;
 let twinZone = null;
 export const setTwinZone = f => {
   twinZone = f ?? null;
+};
+// 0.10.0: the other bridges of the site ([{ c, to }], frames as above): their roads carry on into the backdrop.
+let twinRoads = [];
+export const setTwinRoads = list => {
+  twinRoads = list ?? [];
 };
 // 0.7.0: twin bridges without an imported terrain. The bridge that does not own the site stands on the ground of the one
 // that does: its sampler is the owner's, read through the transform between the two frames.
@@ -742,6 +748,8 @@ function importedTerrain(c, m, parent, dem, ground, footprints, earthwork) {
   terrain.receiveShadow = true;
   terrain.userData.noBatch = true;
   parent.add(terrain);
+  // 0.10.0: the country around an imported site (horizon.mjs): it starts from the levels along the edge.
+  terrain.userData.horizon = horizonData(c, { corners: built.corners, ground, surround: true });
   const base = built.minY - 2,
     centre = built.corners.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
   m.soil.userData.snow.value = c.terrainMode === 'snow' ? 1 : 0;
@@ -1518,6 +1526,17 @@ export function addEnvironment(c, m, parent, fills) {
   if (c.mist === 'valley' || c.mist === 'water') {
     const mist = buildMist(c, terrainHeight, { x0: -extent / 2, x1: extent / 2, z0: -halfZ, z1: halfZ }, waters);
     if (mist) parent.add(mist);
+  }
+  // 0.10.0: the country around the site, drawn by the app as a backdrop (horizon.mjs).
+  if (!D) {
+    const x = extent / 2;
+    parent.userData.horizon = horizonData(c, {
+      corners: [[-x, -halfZ], [x, -halfZ], [x, halfZ], [-x, halfZ]],
+      ground: terrainHeight,
+      crossings: obstacles.filter(o => ['road', 'rail', 'water'].includes(o.type)),
+      bridges: [{ c }, ...twinRoads],
+      wiggle: riverWiggle,
+    });
   }
   return waters;
 }

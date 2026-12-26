@@ -54,15 +54,83 @@ const upsample = new T.ShaderMaterial({
   depthWrite: false,
 });
 
+// 0.10.0, High quality only: contact shadows. Ambient occlusion read from the depth buffer at half resolution (radius in
+// metres, so the joint of a bearing darkens the same from every distance), then a depth-aware blur. Positions come from the
+// inverse projection, so the orthographic views work too.
+const occlusion = new T.ShaderMaterial({
+  uniforms: {
+    depth: { value: null },
+    texel: { value: new T.Vector2() },
+    projection: { value: new T.Matrix4() },
+    unproject: { value: new T.Matrix4() },
+    radius: { value: 0.9 },
+  },
+  vertexShader,
+  fragmentShader: `
+    uniform highp sampler2D depth; uniform vec2 texel; uniform mat4 projection, unproject; uniform float radius;
+    varying vec2 vUv;
+    vec3 at(vec2 uv) {
+      vec4 p = unproject * vec4(vec3(uv, texture2D(depth, uv).r) * 2.0 - 1.0, 1.0);
+      return p.xyz / p.w;
+    }
+    void main() {
+      float d = texture2D(depth, vUv).r;
+      vec3 p = at(vUv);
+      float fade = 1.0 - smoothstep(110.0, 190.0, -p.z);
+      if (d >= 1.0 || fade <= 0.0) { gl_FragColor = vec4(1.0, -p.z, 0.0, 1.0); return; }
+      // the smaller of the two differences on each axis: no halo along silhouettes
+      vec3 r = at(vUv + vec2(texel.x, 0.)) - p, l = p - at(vUv - vec2(texel.x, 0.)),
+        u = at(vUv + vec2(0., texel.y)) - p, b = p - at(vUv - vec2(0., texel.y));
+      vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(b.z) ? u : b));
+      // size of the radius on screen (perspective or orthographic), kept between 3 pixels and an eighth of the image
+      float w = projection[2][3] * p.z + projection[3][3];
+      vec2 span = radius * vec2(projection[0][0], projection[1][1]) / abs(w) * 0.5;
+      float grow = max(1.0, 3.0 * texel.y / span.y);
+      float reach = radius * grow;
+      span = min(span * grow, vec2(0.125));
+      float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, sum = 0.0;
+      for (int i = 0; i < 14; i++) {
+        float k = (float(i) + 0.5) / 14.0, angle = float(i) * 2.3999632 + turn;
+        vec3 v = at(vUv + vec2(cos(angle), sin(angle)) * span * k) - p;
+        float vv = dot(v, v), rise = dot(v, n) - 0.02 - 0.0012 * abs(p.z);
+        sum += max(0.0, rise) / sqrt(vv + 1e-4) * max(0.0, 1.0 - vv / (reach * reach));
+      }
+      float open = clamp(1.0 - sum / 14.0 * 4.2, 0.0, 1.0);
+      gl_FragColor = vec4(mix(1.0, open, fade), -p.z, 0.0, 1.0);
+    }`,
+  depthTest: false,
+  depthWrite: false,
+});
+const occlusionBlur = new T.ShaderMaterial({
+  uniforms: { src: { value: null }, texel: { value: new T.Vector2() } },
+  vertexShader,
+  fragmentShader: `
+    uniform sampler2D src; uniform vec2 texel; varying vec2 vUv;
+    void main() {
+      vec2 mid = texture2D(src, vUv).rg; float sum = mid.r, total = 1.0;
+      for (int i = -3; i <= 3; i++) {
+        if (i == 0) continue;
+        vec2 s = texture2D(src, vUv + float(i) * texel).rg;
+        float k = exp(-float(i * i) * 0.14) * max(0.0, 1.0 - abs(s.g - mid.g) / (0.15 + 0.01 * mid.g));
+        sum += s.r * k; total += k;
+      }
+      gl_FragColor = vec4(sum / total, mid.g, 0.0, 1.0);
+    }`,
+  depthTest: false,
+  depthWrite: false,
+});
+
 const composite = new T.ShaderMaterial({
-  uniforms: { scene: { value: null }, bloom: { value: null }, strength: { value: 0.1 }, vignette: { value: 0.12 } },
+  uniforms: { scene: { value: null }, bloom: { value: null }, strength: { value: 0.1 }, vignette: { value: 0.12 }, contact: { value: null }, contacts: { value: 0 } },
   toneMapped: false,
   vertexShader,
   fragmentShader: `
-    uniform sampler2D scene, bloom; uniform float strength, vignette;
+    uniform sampler2D scene, bloom, contact; uniform float strength, vignette, contacts;
     varying vec2 vUv;
     void main() {
       vec4 base = texture2D(scene, vUv);
+      // less on what the sun lights: occlusion removes light of the sky, not of the sun
+      if (contacts > 0.0) base.rgb *= 1.0 - (1.0 - texture2D(contact, vUv).r) * contacts * (1.0 - 0.45 * smoothstep(0.45, 0.95, dot(base.rgb, vec3(0.2126, 0.7152, 0.0722))));
       vec2 q = vUv - 0.5;
       vec3 col = (base.rgb + texture2D(bloom, vUv).rgb * strength) * (1.0 - vignette * dot(q, q) * 2.0);
       gl_FragColor = vec4(min(col, vec3(1.0)), base.a);
@@ -79,22 +147,32 @@ export function createPost(renderer, { levels = 5 } = {}) {
       new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples, depthBuffer: samples > 0, magFilter: T.LinearFilter, minFilter: T.LinearFilter });
   quad.frustumCulled = false;
   let sceneTarget = null,
-    mips = [];
+    mips = [],
+    contacts = null;
   const pass = (material, out) => {
     quad.material = material;
     renderer.setRenderTarget(out);
     renderer.render(quad, camera);
   };
-  const resize = () => {
-    renderer.getDrawingBufferSize(size);
-    if (sceneTarget && sceneTarget.width === size.x && sceneTarget.height === size.y) return;
+  const release = () => {
+    sceneTarget?.depthTexture?.dispose();
     sceneTarget?.dispose();
-    for (const m of mips) m.dispose();
+    for (const t of [...mips, ...(contacts ?? [])]) t.dispose();
+    contacts = null;
+  };
+  const resize = ao => {
+    renderer.getDrawingBufferSize(size);
+    if (sceneTarget && sceneTarget.width === size.x && sceneTarget.height === size.y && !!contacts === ao) return;
+    release();
     sceneTarget = target(size.x, size.y, 4);
     // three.js tone-maps and encodes only the canvas and XR targets; flag this one so every material renders as on
     // screen (half-float storage keeps the values linear-filtered, without hardware sRGB decoding).
     sceneTarget.isXRRenderTarget = true;
     sceneTarget.texture.colorSpace = T.SRGBColorSpace;
+    if (ao) {
+      sceneTarget.depthTexture = new T.DepthTexture(size.x, size.y, T.UnsignedIntType);
+      contacts = [0, 1].map(() => target(Math.max(1, size.x >> 1), Math.max(1, size.y >> 1)));
+    }
     mips = [];
     for (let i = 0, w = size.x, h = size.y; i < levels; i++) {
       w = Math.max(1, w >> 1);
@@ -104,20 +182,37 @@ export function createPost(renderer, { levels = 5 } = {}) {
   };
   return {
     // Strength 0 renders straight to the canvas (Performance tier, or post-processing turned off).
-    render(scene, view, { strength = 0.1, threshold = 0.82, vignette = 0.08, paint = null } = {}) {
+    render(scene, view, { strength = 0.1, threshold = 0.82, vignette = 0.08, ao = 0, paint = null } = {}) {
       // 0.10.0: paint(target) draws the scene itself (two options, one on each side of the curtain).
-      if (!(strength > 0)) {
+      if (!(strength > 0) && !(ao > 0)) {
         renderer.setRenderTarget(null);
         if (paint) paint(null);
         else renderer.render(scene, view);
         return;
       }
-      resize();
+      resize(ao > 0);
       const autoClear = renderer.autoClear;
       renderer.setRenderTarget(sceneTarget);
       if (paint) paint(sceneTarget);
       else renderer.render(scene, view);
       renderer.autoClear = true;
+      if (contacts) {
+        const [a, b] = contacts,
+          texel = occlusionBlur.uniforms.texel.value;
+        occlusion.uniforms.depth.value = sceneTarget.depthTexture;
+        occlusion.uniforms.texel.value.set(1 / a.width, 1 / a.height);
+        occlusion.uniforms.projection.value.copy(view.projectionMatrix);
+        occlusion.uniforms.unproject.value.copy(view.projectionMatrixInverse);
+        pass(occlusion, a);
+        occlusionBlur.uniforms.src.value = a.texture;
+        texel.set(1 / a.width, 0);
+        pass(occlusionBlur, b);
+        occlusionBlur.uniforms.src.value = b.texture;
+        texel.set(0, 1 / a.height);
+        pass(occlusionBlur, a);
+        composite.uniforms.contact.value = a.texture;
+      }
+      composite.uniforms.contacts.value = contacts ? ao : 0;
       downsample.uniforms.threshold.value = threshold;
       let src = sceneTarget;
       mips.forEach((mip, i) => {
@@ -142,8 +237,7 @@ export function createPost(renderer, { levels = 5 } = {}) {
       renderer.autoClear = autoClear;
     },
     dispose() {
-      sceneTarget?.dispose();
-      for (const m of mips) m.dispose();
+      release();
       quad.geometry.dispose();
     },
   };
