@@ -24,14 +24,14 @@ export function prepareGrassMaterial(material) {
   material.vertexColors = true;
   material.color.set('#ffffff');
   material.roughness = 0.78;
-  material.customProgramCacheKey = () => 'bridgesketch-meadow-055-lod';
+  material.customProgramCacheKey = () => 'bridgesketch-meadow-0100';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, grassUniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform float grassTime,windStrength,grassNear,grassFar;uniform vec2 windDirection;varying float vGrassHeight;varying vec3 vGrassWorld;`,
+attribute float grassRank;uniform float grassTime,windStrength,grassNear,grassFar;uniform vec2 windDirection;varying float vGrassHeight;varying vec3 vGrassWorld;`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -45,7 +45,7 @@ vGrassHeight=uv.y;
 {
   mat4 grassMatrix=modelMatrix*instanceMatrix;vec3 root=grassMatrix[3].xyz;
   // Level of detail: each tuft has a random rank; far tufts shrink to nothing once the density drops below it.
-  float rank=fract(sin(dot(root.xz,vec2(12.9898,78.233)))*43758.5453);
+  float rank=grassRank>0.?grassRank:fract(sin(dot(root.xz,vec2(12.9898,78.233)))*43758.5453);
   float density=1.-.82*smoothstep(grassNear,grassFar,distance(root.xz,cameraPosition.xz));
   transformed*=smoothstep(rank-.06,rank,density);
   vec2 across=vec2(-windDirection.y,windDirection.x);
@@ -125,7 +125,7 @@ const SPECIES = {
   },
 };
 export const grassKinds = Object.keys(SPECIES);
-export function tuftGeometry(kind = 'meadow') {
+export function tuftGeometry(kind = 'meadow', light = false) {
   const k = SPECIES[kind] ?? SPECIES.meadow,
     position = [],
     color = [],
@@ -163,6 +163,11 @@ export function tuftGeometry(kind = 'meadow') {
         color.push(c.r, c.g, c.b);
       }
     };
+    if (light) {
+      // 0.10.0: seen from afar, a blade is a single triangle.
+      tri([-1.1, 0], [1.1, 0], [0, 1]);
+      continue;
+    }
     tri([-1, 0], [1, 0], [1, 0.55]);
     tri([-1, 0], [1, 0.55], [-1, 0.55]);
     tri([-1, 0.55], [1, 0.55], [0, 1]);
@@ -204,6 +209,58 @@ export function tuftGeometry(kind = 'meadow') {
   g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+
+// 0.10.0: level of detail of the meadow. The tufts the shader thins out with the distance were still sent to the GPU,
+// folded to a point: 725 000 triangles in the welcome scene, 40 % of the image. Each tile now lists its tufts by rank
+// (the last ones vanish first), draws only those that can be seen from the camera, and uses one-triangle blades once it
+// is far. What is on screen does not change.
+export function meadowTile(kind) {
+  const full = tuftGeometry(kind),
+    light = tuftGeometry(kind, true),
+    order = g => {
+      const v = Math.sin(g.x * 12.9898 + g.z * 78.233) * 43758.5453;
+      return v - Math.floor(v);
+    };
+  return group => {
+    group.sort((a, b) => order(a) - order(b));
+    const rank = new T.InstancedBufferAttribute(Float32Array.from(group, (_, i) => (i + 1) / group.length), 1),
+      shell = source => {
+        const g = new T.BufferGeometry();
+        for (const [name, attribute] of Object.entries(source.attributes)) g.setAttribute(name, attribute);
+        g.setAttribute('grassRank', rank);
+        return g;
+      },
+      near = shell(full);
+    near.userData.meadow = {
+      near,
+      far: shell(light),
+      total: group.length,
+      x0: Math.min(...group.map(g => g.x)),
+      x1: Math.max(...group.map(g => g.x)),
+      z0: Math.min(...group.map(g => g.z)),
+      z1: Math.max(...group.map(g => g.z)),
+    };
+    return near;
+  };
+}
+export function meadowLod(meshes) {
+  const tiles = meshes.map(mesh => ({ mesh, ...mesh.geometry.userData.meadow }));
+  let last = null;
+  return (camera, force = false) => {
+    if (!force && last && last.distanceToSquared(camera) < 4) return;
+    last = (last ?? new T.Vector3()).copy(camera);
+    const start = grassUniforms.grassNear.value,
+      end = grassUniforms.grassFar.value;
+    for (const { mesh, near, far, total, x0, x1, z0, z1 } of tiles) {
+      // Nearest point of the tile, less the 2 m the camera may move before the next call.
+      const d = Math.max(0, Math.hypot(Math.max(x0 - camera.x, 0, camera.x - x1), Math.max(z0 - camera.z, 0, camera.z - z1)) - 2),
+        t = Math.min(1, Math.max(0, (d - start) / (end - start))),
+        density = 1 - 0.82 * t * t * (3 - 2 * t);
+      mesh.count = Math.min(total, Math.ceil((density + 0.06) * total));
+      mesh.geometry = d > start ? far : near;
+    }
+  };
 }
 
 // Small upward-facing blossoms add the meadow colour variation seen in architectural renders.

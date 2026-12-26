@@ -7,7 +7,7 @@ import { beam, box, seeded, soffitAt, WING_THICKNESS, wingLine } from './section
 import { roadsideGuardrail } from './railings.mjs';
 import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { trafficKind } from './vehicles.mjs';
-import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds } from './grass.mjs';
+import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds, meadowLod, meadowTile } from './grass.mjs';
 import { buildMist } from './mist.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
@@ -685,7 +685,7 @@ let meadowCache = { key: null, value: null };
 const meadowCacheKey = (c, tier) =>
   tier + (activeDem ? demKey(activeDem) : '') + JSON.stringify(Object.entries(c).filter(([k]) => !cosmeticKeys.has(k)));
 
-function instancedTiles(parent, geometry, material, items, tile, transform, colour) {
+function instancedTiles(parent, geometry, material, items, tile, transform, colour, prepare) {
   const tiles = new Map(),
     meshes = [],
     dummy = new T.Object3D();
@@ -695,7 +695,7 @@ function instancedTiles(parent, geometry, material, items, tile, transform, colo
     tiles.get(key).push(item);
   }
   for (const group of tiles.values()) {
-    const mesh = new T.InstancedMesh(geometry, material, group.length);
+    const mesh = new T.InstancedMesh(prepare ? prepare(group) : geometry, material, group.length);
     group.forEach((item, i) => {
       transform(dummy, item);
       dummy.updateMatrix();
@@ -1428,6 +1428,7 @@ export function addEnvironment(c, m, parent, fills) {
       straw = new T.Color('#d9a95a'),
       rust = new T.Color('#b9713c');
     // Meadow tufts in square tiles, so the renderer can frustum-cull what is off screen; one set per species.
+    const thinned = [];
     for (const kind of grassKinds) {
       const items = meadow.items.filter(g => g.kind === kind);
       if (!items.length) continue;
@@ -1441,13 +1442,20 @@ export function addEnvironment(c, m, parent, fills) {
         if (c.environment === 'urban') green.lerp(lawn, 0.35);
         if (season === 'fall') green.lerp(g.dry > 0.55 || kind === 'dry' ? rust : straw, 0.5 + 0.3 * g.dry);
         return green;
-      });
+      }, meadowTile(kind));
+      thinned.push(...blades);
       for (const grass of blades) {
         grass.name = 'Meadow blades';
         grass.userData.kind = kind;
         grass.castShadow = false;
       }
     }
+    const lod = meadowLod(thinned),
+      before = parent.userData.treeLod;
+    parent.userData.treeLod = (camera, force) => {
+      lod(camera, force);
+      return before ? before(camera, force) : false;
+    };
     const palette = ['#f4f1e6', '#f2cf55', '#b9a3dd', '#e98f7c'].map(color => new T.Color(color));
     const flowers =
       c.environment === 'urban' || season === 'fall'

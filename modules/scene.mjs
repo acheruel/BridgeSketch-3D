@@ -23,7 +23,7 @@ export {
 } from './terrain.mjs';
 import * as T from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { trafficKind, setWheelSpeed } from './vehicles.mjs';
+import { mergeVehicle, trafficKind, setWheelSpeed } from './vehicles.mjs';
 import {
   frame,
   alignmentStation,
@@ -1458,7 +1458,8 @@ function mseWallMaterial(concrete) {
 function finishGroups({ deck, structure, haunches, setting }) {
   for (const group of [deck, setting])
     for (const vehicle of group.children.find(o => o.name === 'Traffic')?.children ?? []) {
-      batchMeshes(vehicle);
+      if (vehicle.userData.route.type === 'cyclist' || vehicle.userData.route.type === 'train') batchMeshes(vehicle);
+      else mergeVehicle(vehicle);
       setWheelSpeed(vehicle, vehicle.userData.route.speed ?? 30);
     }
   for (const group of [deck, haunches, structure, setting]) batchMeshes(group);
