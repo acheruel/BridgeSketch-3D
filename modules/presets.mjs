@@ -554,7 +554,7 @@ export const presets = [
     id: 'buried',
     label: 'Buried frame · 8 m under 1.8 m of fill',
     description: 'Concrete frame over a stream, under the embankment of a two-lane road, with headwalls and wingwalls.',
-    camera: { position: [-11, 8.4, 25], target: [0.5, 2.4, 0], view: 'perspective' },
+    camera: { position: [-3, 7.5, 34], target: [0, 2.4, 0], view: 'perspective' },
     config: {
       ...defaults,
       structureSystem: 'buried', material: 'slab', slabDepth: 0.55, fillDepth: 1.8, gussetShape: 'straight', gussetLength: 0.8, gussetHeight: 0.3,

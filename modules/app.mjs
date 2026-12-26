@@ -3090,8 +3090,17 @@ $('export-glb').onclick = async () => {
     const { GLTFExporter } = await import('../vendor/GLTFExporter.js');
     // 0.8.0: with several bridges, the bridge being edited only (at the origin of the scene; A carries the site).
     const own = config.twin ? model.root.children.find(o => o.name === `Bridge ${mainRole(config)}`) : model.root,
-      copy = own.clone(true),
-      [deck, structure, setting] = copy.children;
+      carrier = siteTerrain(),
+      backdrop = carrier?.userData.horizon;
+    // clone() and the exporter copy userData as JSON: leave out the country around the site, which is not part of the model.
+    if (carrier) delete carrier.userData.horizon;
+    let copy;
+    try {
+      copy = own.clone(true);
+    } finally {
+      if (carrier) carrier.userData.horizon = backdrop;
+    }
+    const [deck, structure, setting] = copy.children;
     deck.visible = true;
     const haunches = structure.children.find(o => o.name === 'Concrete deck haunches');
     if (haunches) haunches.visible = true;

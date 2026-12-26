@@ -283,9 +283,6 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
   };
 }
 
-// Hidden property: clone() and the GLB export copy the visible ones as JSON, and this is not part of the model.
-export const setHorizon = (object, value) => Object.defineProperty(object.userData, 'horizon', { value, configurable: true });
-
 // The backdrop in the scene. set(terrain): `terrain` is the object of the model that carries userData.horizon, or hides.
 export function createHorizon(scene, m) {
   const haze = { site: { value: new T.Vector4(0, 0, 0, 100) } },
