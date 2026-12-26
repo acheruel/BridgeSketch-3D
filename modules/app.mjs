@@ -1399,6 +1399,7 @@ function syncGuest() {
   if (sampler)
     for (let i = 0; i <= 40; i++) for (let j = -6; j <= 6; j++) key = (key * 31 + Math.round(1000 * sampler((i / 20 - 1) * L, j * 6))) | 0;
   const previous = compare.guest;
+  compare.ground = key;
   compare.guest = null;
   try {
     compare.guest = buildGuest(cfg, { materials, dem: demOverlay, ground: sampler, placement: placementOf(config, 'A'), previous, key: String(key), name: `Option ${compare.id}` });
@@ -1591,6 +1592,7 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   stopDriving();
   const next = validate(raw),
     started = performance.now();
+  const compared = compare?.id;
   if (compare) {
     const ids = optionIds(next).filter(id => id !== activeOption(next));
     if (compare.id === activeOption(next) && ids.includes(activeOption(config))) compare.id = activeOption(config);
@@ -1601,12 +1603,21 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   try {
     replacement = buildPair(next, heavy);
   } catch (e) {
+    if (compare) compare.id = compared;
     // Another bridge had already taken its parts from the model on screen: build that model again.
     if (partsMoved && model) {
       scene.remove(model.root);
       disposeModel(model);
+      // the comparison and the phases hold objects of the model that is gone
+      dropGuest();
+      dropWorks();
       scene.add((model = buildPair(config, true)).root);
       applyReveal();
+      model.setting.visible = view !== 'elevation';
+      horizon.set(siteTerrain());
+      horizon.show(view === 'perspective');
+      optionsPanel?.refresh();
+      phasesPanel?.refresh();
       needsRender = true;
     }
     throw e;
@@ -2791,12 +2802,16 @@ $('variantName').addEventListener('input', () => {
     .value.replace(/[\u0000-\u001f]/g, '')
     .slice(0, 60);
   updateHeading();
+  optionsPanel.refresh();
+  phasesPanel.refresh();
   hist.track({ key: 'variantName' });
 });
 $('variantName').addEventListener('change', () => {
   config.name = config.name.trim();
   $('variantName').value = config.name;
   updateHeading();
+  optionsPanel.refresh();
+  phasesPanel.refresh();
   hist.track({ key: 'variantName' });
 });
 $('load').onclick = () => $('file').click();
@@ -3416,8 +3431,8 @@ optionsPanel = createOptions({
   },
   volumes: () => {
     try {
-      return [model, compare.guest].map(({ bridges }) =>
-        bridges.map(b => volumes(b, materials)).reduce((a, b) => ({ concrete: a.concrete + b.concrete, steel: a.steel + b.steel })),
+      return [model, compare.guest].map(({ bridges }, side) =>
+        bridges.map(b => volumes(b, materials, side ? compare.ground : 0)).reduce((a, b) => ({ concrete: a.concrete + b.concrete, steel: a.steel + b.steel })),
       );
     } finally {
       setActiveDem(mainDem());

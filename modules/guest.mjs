@@ -4,7 +4,7 @@
 import * as T from 'three';
 import { BRIDGE_GROUND, buildBridge, disposeModel } from './scene.mjs';
 import { intersectsRoad, roadFootprints, setActiveDem, setGroundOverride } from './terrain.mjs';
-import { setGroundPartner } from './dem.mjs';
+import { demKey, setGroundPartner } from './dem.mjs';
 import { ROLES, aToTwin, mainRole, otherConfig, others, placementOf, twinPlacement, twinToA } from './twin.mjs';
 
 // The bridges of a configuration: { role, c, p (placement in the frame of the main bridge, or null), dem, toLocal, toMain }.
@@ -85,9 +85,9 @@ export function buildGuest(cfg, { materials, dem, ground, placement = null, prev
 // Volumes of concrete and structural steel (m³) of a bridge on the site. The meshes on screen are merged by material,
 // with open surfaces among them (formliner): the bridge is built once more, member by member, only when it is asked for.
 const measured = new Map();
-export function volumes({ model, dem }, materials) {
+export function volumes({ model, dem }, materials, ground = 0) {
   const { timeOfDay, timeFlow, ...rest } = model.config,
-    key = JSON.stringify([rest, dem?.placement, model.root.position, model.root.rotation.y]);
+    key = JSON.stringify([rest, ground, dem && demKey(dem), model.root.position, model.root.rotation.y]);
   if (measured.has(key)) return measured.get(key);
   const out = { concrete: 0, steel: 0 },
     kind = new Map([[materials.concrete, 'concrete'], [materials.edge, 'concrete'], [materials.steel, 'steel'], [materials.steelFascia, 'steel']]),

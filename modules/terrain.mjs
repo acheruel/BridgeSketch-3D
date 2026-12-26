@@ -9,7 +9,7 @@ import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { trafficKind } from './vehicles.mjs';
 import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds, meadowLod, meadowTile } from './grass.mjs';
 import { buildMist } from './mist.mjs';
-import { horizonData } from './horizon.mjs';
+import { horizonData, setHorizon } from './horizon.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
 import { buriedHalf, isBuried, RAIL_BED, slopedWings } from './geometry.mjs';
@@ -749,7 +749,7 @@ function importedTerrain(c, m, parent, dem, ground, footprints, earthwork) {
   terrain.userData.noBatch = true;
   parent.add(terrain);
   // 0.10.0: the country around an imported site (horizon.mjs): it starts from the levels along the edge.
-  terrain.userData.horizon = horizonData(c, { corners: built.corners, ground, surround: true });
+  setHorizon(terrain, horizonData(c, { corners: built.corners, ground, surround: true }));
   const base = built.minY - 2,
     centre = built.corners.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
   m.soil.userData.snow.value = c.terrainMode === 'snow' ? 1 : 0;
@@ -1530,13 +1530,13 @@ export function addEnvironment(c, m, parent, fills) {
   // 0.10.0: the country around the site, drawn by the app as a backdrop (horizon.mjs).
   if (!D) {
     const x = extent / 2;
-    parent.userData.horizon = horizonData(c, {
+    setHorizon(parent, horizonData(c, {
       corners: [[-x, -halfZ], [x, -halfZ], [x, halfZ], [-x, halfZ]],
       ground: terrainHeight,
       crossings: obstacles.filter(o => ['road', 'rail', 'water'].includes(o.type)),
       bridges: [{ c }, ...twinRoads],
       wiggle: riverWiggle,
-    });
+    }));
   }
   return waters;
 }

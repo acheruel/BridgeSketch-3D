@@ -1,6 +1,6 @@
 export const release = Object.freeze({
   name: 'BridgeSketch 3D',
-  version: '0.9.1',
-  date: '2026-11-30',
+  version: '0.10.0',
+  date: '2026-12-26',
   author: 'Anthony Chéruel',
 });
