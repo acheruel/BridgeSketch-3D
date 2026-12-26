@@ -2341,3 +2341,45 @@ body[data-editing='D'] .sidebar { box-shadow: inset 4px 0 0 #00785A; }
 .dem-record .source { white-space: nowrap; font-size: 11px; color: var(--ink-soft, #566e7c); }
 .dem-record .source.atlas { color: var(--teal-ink); font-weight: 650; }
 .dem-record .source.edited { color: #A8480A; }
+/* 0.10.0: options of a project and their comparison (modules/options-ui.mjs). Numbers in squares, bridges in circles. */
+.option-bar { margin-bottom: 6px; }
+.option-bar .bridge-chips button { --role: var(--navy); border-radius: 8px; padding-left: 5px; }
+.option-bar .bridge-chips button b { border-radius: 5px; background: none; color: var(--navy); border: 1.5px solid var(--navy); }
+.option-bar .bridge-chips button[aria-checked='true'] b { background: var(--navy); color: #fff; }
+.option-bar .bridge-add, .option-bar .bridge-arrange { border-radius: 8px; }
+.option-remove { padding: 3px 9px; font-size: 1rem; line-height: 1; }
+.option-remove[hidden] { display: none; }
+.bridge-arrange[aria-pressed='true'] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.compare { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.compare[hidden], .section-view .compare { display: none; }
+.compare > * { pointer-events: auto; }
+.compare-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 28px; margin-left: -14px; cursor: ew-resize; touch-action: none; outline: none; }
+.compare-line::before { content: ''; position: absolute; top: 0; bottom: 0; left: 13px; width: 2px; background: #fff; box-shadow: 0 0 0 1px #102d4199; }
+.compare-grip { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 9px 6px; border-radius: 999px; background: var(--navy); color: #fff; border: 2px solid #fff; font-size: 12px; line-height: 1; white-space: nowrap; }
+.compare-line:focus-visible .compare-grip { outline: 3px solid var(--ring); outline-offset: 2px; }
+.compare-tag { position: absolute; top: calc(50% - 58px); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; font-weight: 700; font-size: 13px; background: var(--navy); color: #fff; border: 2px solid #fff; }
+.compare-tag.left { right: 20px; }
+.compare-tag.right { left: 20px; background: #fff; color: var(--navy); border-color: var(--navy); }
+.compare-bar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 20px); padding: 6px 8px 6px 12px; border-radius: 10px; background: #102d41f0; color: #fff; font-size: 0.8rem; font-weight: 600; box-shadow: var(--shadow-pop); }
+.compare-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.compare-vs { opacity: 0.6; }
+.compare-bar select { max-width: 200px; min-width: 0; min-height: 30px; padding: 3px 6px; border: 1px solid #ffffff66; border-radius: 6px; background: #fff; color: var(--ink); font-weight: 600; }
+.compare-bar button { min-height: 30px; padding: 3px 11px; border: 1px solid #ffffff66; border-radius: 6px; background: none; color: #fff; font: inherit; cursor: pointer; }
+.compare-bar button:hover, .compare-bar button[aria-expanded='true'] { background: #ffffff26; }
+.compare-bar :focus-visible { outline: 2px solid var(--mint); outline-offset: 1px; }
+.compare-table { position: absolute; top: 98px; right: 14px; width: 370px; max-height: calc(100% - 170px); color: var(--ink); overflow: auto; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--paper); box-shadow: var(--shadow-pop); font-size: 0.8rem; }
+.compare-table[hidden] { display: none; }
+.compare-table table { width: 100%; border-collapse: collapse; }
+.compare-table th, .compare-table td { padding: 5px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+.compare-table td { width: 31%; font-variant-numeric: tabular-nums; }
+.compare-table thead th { position: sticky; top: 0; z-index: 1; background: var(--head-fill); font-weight: 700; }
+.compare-table .group th { background: var(--head-fill); font-weight: 700; color: var(--muted); font-size: 0.74rem; }
+.compare-table .differs td { font-weight: 700; }
+.compare-table .differs th::before { content: '≠ '; font-weight: 700; }
+.compare-table p { margin: 8px 10px; color: var(--muted); font-size: 0.75rem; }
+@media (max-width: 760px) {
+  .compare-table { top: auto; bottom: 62px; left: 8px; right: 8px; width: auto; max-height: 46%; }
+  .compare-bar { gap: 6px; padding-left: 9px; }
+  .compare-name { max-width: 88px; }
+  .compare-bar select { max-width: 104px; }
+}

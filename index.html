@@ -41,11 +41,11 @@
           </div>
         </div>
         <label class="variant-label"
-          >Variant name<input
+          >Option name<input
             id="variantName"
             type="text"
             maxlength="60"
-            placeholder="e.g. Option A · twin boxes"
+            placeholder="e.g. Twin steel boxes"
             spellcheck="false"
             autocomplete="off"
         /></label>
@@ -88,7 +88,7 @@
               </button>
               <button id="share" type="button" role="menuitem" class="menu-sep">
                 <svg class="mi-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg
-                ><span class="mi-text"><b>Copy link</b><small>Share the bridge and the camera view</small></span>
+                ><span class="mi-text"><b>Copy link</b><small>Share the option being edited and the camera view</small></span>
               </button>
               <button id="export-glb" type="button" role="menuitem">
                 <svg class="mi-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg
@@ -152,6 +152,13 @@
             <button id="restore-dismiss" class="text-button" type="button">Dismiss</button
             ><button id="restore-apply" class="primary" type="button">Restore</button>
           </div>
+        </div>
+        <!-- 0.10.0: options of the project on the same site (modules/options-ui.mjs) -->
+        <div id="option-bar" class="bridge-bar option-bar">
+          <div id="option-chips" class="bridge-chips" role="radiogroup" aria-label="Option being edited"></div>
+          <button id="option-remove" type="button" class="bridge-add option-remove" title="Delete the option being edited" aria-label="Delete the option being edited" hidden>×</button
+          ><button id="option-add" type="button" class="bridge-add">+ Option</button
+          ><button id="option-compare" type="button" class="bridge-arrange" aria-pressed="false" title="Two options side by side on the same site, with their differences" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 2v20"/></svg>Compare</button>
         </div>
         <!-- 0.8.0: up to four bridges (modules/twin-ui.mjs): the bridge edited by the whole panel, just above its tabs -->
         <div id="bridge-bar" class="bridge-bar">
@@ -1025,6 +1032,19 @@
             >
           </div>
           <svg id="sectionSvg" role="img" aria-label="Transverse deck section" viewBox="0 0 1000 600"></svg>
+        </div>
+        <!-- 0.10.0: two options, one on each side of the curtain (modules/options-ui.mjs) -->
+        <div id="compare" class="compare" hidden>
+          <div id="compare-line" class="compare-line" role="slider" tabindex="0" aria-label="Curtain between the two options" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <span class="compare-tag left"></span><span class="compare-grip" aria-hidden="true">◂ ▸</span><span class="compare-tag right"></span>
+          </div>
+          <div class="compare-bar" role="group" aria-label="Comparison">
+            <span id="compare-left" class="compare-name"></span><span class="compare-vs" aria-hidden="true">|</span
+            ><select id="compare-right" aria-label="Option on the right of the curtain"></select
+            ><button id="compare-table-button" type="button" aria-expanded="false" aria-controls="compare-table">Differences</button
+            ><button id="compare-close" type="button" aria-label="End the comparison" title="End the comparison">×</button>
+          </div>
+          <div id="compare-table" class="compare-table" role="region" aria-label="Differences between the two options" tabindex="0" hidden></div>
         </div>
         <div class="view-heading">
           <span class="eyebrow">CONCEPT WORKSPACE</span>

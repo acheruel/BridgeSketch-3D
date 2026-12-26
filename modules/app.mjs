@@ -48,6 +48,7 @@ import { presets, makePreset } from './presets.mjs';
 import {
   makeMaterials,
   buildBridge,
+  applyFinishes,
   disposeModel,
   obstacleTour,
   animateTraffic,
@@ -83,7 +84,10 @@ import { createDemImport, saveOverlay, loadOverlay, clearOverlay } from './dem-u
 import { siteSun } from './terrain-packet.mjs';
 import { roadFootprints, intersectsRoad, setActiveDem, setTwinZone, setGroundOverride, terrainSampler } from './terrain.mjs';
 import { setGroundPartner } from './dem.mjs';
-import { ROLES, otherConfig, placementOf, twinPlacement, twinToA, aToTwin, switchTo, mainRole, mainPlacement, pairFromA } from './twin.mjs';
+import { ROLES, placementOf, aToTwin, twinToA, switchTo, mainRole, mainPlacement, pairFromA } from './twin.mjs';
+import { activeOption, optionConfig, optionIds, optionName } from './options.mjs';
+import { buildGuest, groundZones, groupOf, ownObjects, place, volumes } from './guest.mjs';
+import { createOptions } from './options-ui.mjs';
 import { createTwinPanel } from './twin-ui.mjs';
 import {
   isNum,
@@ -164,7 +168,7 @@ let post = null;
 // Every visible frame goes through the bloom chain unless the tier or the Glow option turns it off.
 // 0.7.2: the north badge of imported sites (bottom left, 0.6.9) is gone; the import dialog keeps its north arrow.
 const draw = () => {
-  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0 });
+  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0, paint: compare?.guest ? paintSides : null });
 };
 // Frame statistics for the Stats overlay and the Auto quality: loop rate, CPU time and GPU time (timer query).
 const perf = { frames: 0, since: 0, fps: 0, cpu: 0, gpu: null, lowSince: null, query: null, ext: null };
@@ -728,6 +732,7 @@ function applyTimeOfDay(hour, flowing = false) {
   envDirty = true;
   scene.environmentIntensity = 0.25 + 0.75 * daylight - 0.1 * golden;
   model?.lighting?.setOn(lightsOn(hour));
+  compare?.guest?.each(m => m.lighting?.setOn(lightsOn(hour)));
   // Rain and snow: overcast sky, softer key light, denser haze.
   const wet = config.weather === 'rain' || config.weather === 'snow';
   if (wet) {
@@ -1177,7 +1182,7 @@ function renderSection() {
     today = `${sectionDate.getFullYear()}-${String(sectionDate.getMonth() + 1).padStart(2, '0')}-${String(sectionDate.getDate()).padStart(2, '0')}`,
     bx = svgWidth - 300,
     escape = t => t.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-  const titleBlock = `<g font-size="12" fill="#17374b"><rect x="${bx}" y="492" width="280" height="92" fill="#fff" stroke="#17374b" stroke-width="1.2"/><line x1="${bx}" x2="${bx + 280}" y1="518" y2="518" stroke="#17374b"/><line x1="${bx}" x2="${bx + 280}" y1="540" y2="540" stroke="#8aa1a7"/><line x1="${bx}" x2="${bx + 280}" y1="562" y2="562" stroke="#8aa1a7"/><text x="${bx + 10}" y="510" font-size="13" font-weight="600">${escape(c.name || 'Unnamed variant')}</text><text x="${bx + 10}" y="533">Transverse section · station ${s.toFixed(2)} m</text><text x="${bx + 10}" y="555">${escape(release.name)} v${release.version} · ${today}</text><text x="${bx + 10}" y="577">Dimensions in metres</text></g>`;
+  const titleBlock = `<g font-size="12" fill="#17374b"><rect x="${bx}" y="492" width="280" height="92" fill="#fff" stroke="#17374b" stroke-width="1.2"/><line x1="${bx}" x2="${bx + 280}" y1="518" y2="518" stroke="#17374b"/><line x1="${bx}" x2="${bx + 280}" y1="540" y2="540" stroke="#8aa1a7"/><line x1="${bx}" x2="${bx + 280}" y1="562" y2="562" stroke="#8aa1a7"/><text x="${bx + 10}" y="510" font-size="13" font-weight="600">${escape(c.name || 'Unnamed option')}</text><text x="${bx + 10}" y="533">Transverse section · station ${s.toFixed(2)} m</text><text x="${bx + 10}" y="555">${escape(release.name)} v${release.version} · ${today}</text><text x="${bx + 10}" y="577">Dimensions in metres</text></g>`;
   svg.innerHTML = `<title>Transverse deck section at station ${s.toFixed(2)} metres</title><g transform="translate(${svgWidth / 2} ${cy}) scale(${k} ${-k})">${drawing}</g><text x="30" y="54" fill="#17374b" font-size="22" font-weight="600">TRANSVERSE DECK SECTION</text><text x="30" y="83" fill="#557279" font-size="15">Station ${s.toFixed(2)} m · Deck ${c.width.toFixed(2)} m · ${truss ? `Steel ${c.trussType} truss, ${c.trussHeight.toFixed(2)} m` : c.material === 'box' ? 'Steel box' : c.material === 'steel' ? 'Steel plate' : c.material === 'slab' ? 'Concrete slab' : c.material === 'psbox' ? 'Prestressed concrete box' : c.material === 'tbeam' ? 'Concrete T-beams' : 'Concrete NEBT'} · Depth ${actualDepth.toFixed(2)} m</text><text x="30" y="575" fill="#557279" font-size="14">Looking toward bridge end · Left / right follow alignment</text>${dims}${titleBlock}`;
 }
 // 0.6.4: span lengths under the Elevation view, a dimension chain like the Section drawing. Supports are projected
@@ -1281,28 +1286,29 @@ function buildPair(next, fresh = false) {
   const kept = fresh ? new Map() : builtParts,
     built = new Map(),
     // The bridges of a site share its ground, cuttings and clearings: any change of one is a change for the others.
-    others = role => (next.twin ? JSON.stringify([next.twin.others.map(o => (o.role === role ? { ...o, bridge: null } : o)), mainRole(next), role === mainRole(next) ? null : { ...next, twin: null }]) : ''),
+    others = role => (next.twin ? JSON.stringify([next.twin.others.map(o => (o.role === role ? { ...o, bridge: null } : o)), mainRole(next), role === mainRole(next) ? null : { ...next, twin: null, options: null }]) : ''),
     options = role => ({ previous: kept.get(role), context: others(role) }),
     keep = (role, model) => {
       built.set(role, model.parts);
       return model;
-    };
+    },
+    // 0.10.0: while two options are compared, the site is cleared for both (its own part only is built again).
+    extra = compare ? groundZones(optionConfig(next, compare.id)) : null,
+    siteContext = extra && extra.key !== groundZones(pairFromA(next)).key ? extra.key : '';
   partsMoved = false;
   if (!next.twin) {
-    const single = keep('A', buildBridge(next, materials, { dem: demOverlay, parts: options('A') }));
+    if (siteContext) setTwinZone((x, z, margin = 0) => extra.hit(x, z, margin));
+    let single;
+    try {
+      single = keep('A', buildBridge(next, materials, { dem: demOverlay, parts: options('A'), siteContext }));
+    } finally {
+      setTwinZone(null);
+    }
     builtParts = built;
-    return single;
+    return Object.assign(single, { bridges: [{ role: 'A', model: single, dem: demOverlay }], siteContext, finish: next });
   }
   const dm = mainDem(next),
-    all = [
-      { role: mainRole(next), c: next, p: null },
-      ...next.twin.others.map(o => ({ role: o.role, c: otherConfig(next, o.role), p: placementOf(next, o.role) })),
-    ];
-  for (const b of all) {
-    b.toLocal = b.p ? (x, z) => aToTwin(b.p, x, z) : (x, z) => [x, z]; // main frame -> this bridge's frame
-    b.toMain = b.p ? (x, z) => twinToA(b.p, x, z) : (x, z) => [x, z];
-    b.dem = dm && b.p ? { ...dm, placement: twinPlacement(dm.placement, b.p) } : dm;
-  }
+    all = groupOf(next, dm);
   const site = all.find(b => b.role === 'A') ?? all[0],
     guests = all.filter(b => b !== site),
     between = (from, to) => (x, z) => to.toLocal(...from.toMain(x, z));
@@ -1323,13 +1329,14 @@ function buildPair(next, fresh = false) {
       partsMoved ||= g.model.reused > 0;
       zones.push({ zones: roadFootprints(g.c), to: between(site, g) });
     }
-    setTwinZone((x, z, margin = 0) =>
-      zones.some(({ zones: list, to }) => {
-        const [u, v] = to(x, z);
-        return intersectsRoad(list, u, v, margin);
-      }),
+    setTwinZone(
+      (x, z, margin = 0) =>
+        zones.some(({ zones: list, to }) => {
+          const [u, v] = to(x, z);
+          return intersectsRoad(list, u, v, margin);
+        }) || (!!siteContext && extra.hit(x, z, margin)),
     );
-    site.model = keep(site.role, buildBridge(site.c, materials, { dem: site.dem, parts: options(site.role) }));
+    site.model = keep(site.role, buildBridge(site.c, materials, { dem: site.dem, parts: options(site.role), siteContext }));
   } catch (e) {
     for (const g of guests) if (g.model) disposeModel(g.model);
     setTwinZone(null);
@@ -1341,10 +1348,7 @@ function buildPair(next, fresh = false) {
   const root = new T.Group();
   for (const b of all) {
     b.model.root.name = `Bridge ${b.role}`;
-    if (b.p) {
-      b.model.root.position.set(b.p.shift, 0, b.p.spacing);
-      b.model.root.rotation.y = (-b.p.turn * Math.PI) / 180;
-    }
+    place(b.model.root, b.p);
     root.add(b.model.root);
   }
   root.updateMatrixWorld(true);
@@ -1360,14 +1364,141 @@ function buildPair(next, fresh = false) {
     lighting: lights.length
       ? { ...lights[0], setOn: on => lights.forEach(l => l.setOn(on)), setHidden: h => lights.forEach(l => l.setHidden?.(h)), dispose: () => lights.forEach(l => l.dispose()) }
       : null,
+    bridges: all.map(b => ({ role: b.role, model: b.model, dem: b.dem })),
+    siteContext,
+    finish: site.c,
     // Scene frame -> frame of the site (tree level of detail works in the site's own coordinates).
     toSite: site === all[0] ? null : site.model.root.matrixWorld.clone().invert(),
   };
+}
+// 0.10.0: comparison of two options (options.mjs) on the site of the one being edited. compare = null outside of it:
+// nothing more is then built nor drawn. The scene is painted twice, each time in its part of the picture (scissor), with
+// the objects and the finishes of one option; each side has its own sun shadows and its own reflection in the water.
+let compare = null, // { id, split, guest, objects, shadow, stale, mirror, turn }
+  optionsPanel = null;
+function syncGuest() {
+  const cfg = optionConfig(config, compare.id),
+    sampler = demOverlay ? null : terrainSampler(model.finish),
+    L = totalLength(cfg) / 2 + 60;
+  let key = 0;
+  if (sampler)
+    for (let i = 0; i <= 40; i++) for (let j = -6; j <= 6; j++) key = (key * 31 + Math.round(1000 * sampler((i / 20 - 1) * L, j * 6))) | 0;
+  const previous = compare.guest;
+  compare.guest = null;
+  try {
+    compare.guest = buildGuest(cfg, { materials, dem: demOverlay, ground: sampler, placement: placementOf(config, 'A'), previous, key: String(key), name: `Option ${compare.id}` });
+  } finally {
+    setActiveDem(mainDem());
+    applyFinishes(model.finish, materials);
+    previous?.dispose();
+  }
+  compare.objects = ownObjects(model.bridges);
+  compare.stale = [true, true];
+  scene.add(compare.guest.root);
+  compare.guest.each(m => m.lighting?.setOn(lightsOn(config.timeOfDay)));
+}
+function dropGuest() {
+  if (!compare) return;
+  compare.guest?.dispose();
+  compare.shadow?.dispose();
+  compare.mirror?.dispose();
+  compare = null;
+  shadowDirty = needsRender = true;
+}
+// id: option shown on the right of the curtain; null: end of the comparison. The site is built again only when the two
+// options do not take the same ground.
+async function setComparing(id) {
+  const before = model.siteContext;
+  if (id === null) dropGuest();
+  else {
+    stopDriving();
+    if (view === 'section') fit('perspective'), showView('perspective');
+    compare ??= { id, split: 0.5, guest: null, objects: [], shadow: null, stale: [true, true], mirror: null, turn: 0 };
+    compare.id = id;
+  }
+  try {
+    if (id !== null || before) await update(config, { noHistory: true });
+  } catch (e) {
+    dropGuest();
+    notify(e.message, true);
+  }
+  optionsPanel.refresh();
+}
+// Runs fn with one side only on screen: 0 = the option being edited, 1 = the other one.
+function withSide(side, fn) {
+  const { guest, objects } = compare,
+    hidden = (side ? objects : guest.objects).filter(o => o.visible);
+  guest.each(m => {
+    m.setting.visible = model.setting.visible;
+    m.deck.visible = m.haunches.visible = model.deck.visible;
+  });
+  for (const o of hidden) o.visible = false;
+  applyFinishes(side ? guest.finish : model.finish, materials);
+  try {
+    fn();
+  } finally {
+    for (const o of hidden) o.visible = true;
+    applyFinishes(model.finish, materials);
+  }
+}
+// The sun shadows of both sides are drawn when each side is painted, not by the reflection that comes first.
+function keepShadows() {
+  if (renderer.shadowMap.needsUpdate) compare.stale = [true, true];
+  renderer.shadowMap.needsUpdate = false;
+}
+function paintSides(target) {
+  const size = target ? new T.Vector2(target.width, target.height) : renderer.getDrawingBufferSize(new T.Vector2()),
+    cut = Math.round(size.x * compare.split),
+    ratio = renderer.getPixelRatio(),
+    shadow = scene.userData.lights.sun.shadow,
+    w = materials.water.userData.water;
+  keepShadows();
+  if (compare.shadow && compare.shadow.width !== shadow.mapSize.x) {
+    compare.shadow.dispose();
+    compare.shadow = null;
+    compare.stale[1] = true;
+  }
+  for (const side of [0, 1]) {
+    const x = side ? cut : 0,
+      width = side ? size.x - cut : cut;
+    if (width <= 0) continue;
+    if (target) {
+      target.scissor.set(x, 0, width, size.y);
+      target.scissorTest = true;
+      renderer.setRenderTarget(target);
+    } else {
+      renderer.setScissor(x / ratio, 0, width / ratio, size.y / ratio);
+      renderer.setScissorTest(true);
+    }
+    const own = shadow.map,
+      mirror = side ? compare.mirror : reflection;
+    if (side) shadow.map = compare.shadow;
+    if (mirror) {
+      w.reflection.value = mirror.texture;
+      w.reflectionMatrix.value.copy(mirror.matrix);
+    }
+    renderer.shadowMap.needsUpdate = compare.stale[side];
+    withSide(side, () => renderer.render(scene, camera));
+    compare.stale[side] = false;
+    if (side) {
+      compare.shadow = shadow.map;
+      shadow.map = own;
+    }
+  }
+  renderer.shadowMap.needsUpdate = false;
+  if (target) target.scissorTest = false;
+  else renderer.setScissorTest(false);
 }
 function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false, editKey = null, baseline = false, heavy = false } = {}) {
   stopDriving();
   const next = validate(raw),
     started = performance.now();
+  if (compare) {
+    const ids = optionIds(next).filter(id => id !== activeOption(next));
+    if (compare.id === activeOption(next) && ids.includes(activeOption(config))) compare.id = activeOption(config);
+    if (!ids.length) dropGuest();
+    else if (!ids.includes(compare.id)) compare.id = ids[0];
+  }
   let replacement;
   try {
     replacement = buildPair(next, heavy);
@@ -1388,11 +1519,13 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   }
   // 0.7.0: the scene frame follows the bridge being edited. When that bridge changes (switch, undo, redo), the camera is
   // moved by the same transform, so the view stays on the same place of the site.
-  const moved = config.twin && next.twin && mainRole(config) !== mainRole(next) ? placementOf(config, mainRole(next)) : null;
-  if (moved && camera && controls) {
-    const t = moved;
+  // 0.10.0: also between options, one of which may be a single bridge.
+  const changed = mainRole(config) !== mainRole(next),
+    moved = changed ? placementOf(config, mainRole(next)) : null,
+    back = changed && !moved ? placementOf(next, mainRole(config)) : null;
+  if ((moved || back) && camera && controls) {
     for (const v of [camera.position, controls.target]) {
-      const [x, z] = aToTwin(t, v.x, v.z);
+      const [x, z] = moved ? aToTwin(moved, v.x, v.z) : twinToA(back, v.x, v.z);
       v.x = x;
       v.z = z;
     }
@@ -1401,6 +1534,13 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   config = next;
   model = replacement;
   scene.add(model.root);
+  if (compare)
+    try {
+      syncGuest();
+    } catch (e) {
+      dropGuest();
+      notify(`The comparison was closed: ${e.message}`, true);
+    }
   applyReveal();
   model.setting.visible = view !== 'elevation';
   // The sky dome is the backdrop and the reflected sky; clouds are optional.
@@ -1436,6 +1576,7 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     syncWaterFields();
   }
   twinPanel?.refresh();
+  optionsPanel?.refresh();
   if (view === 'section') renderSection();
   const L = totalLength(config);
   $('length').innerHTML = `${L.toFixed(1)} <small>m</small>`;
@@ -1474,6 +1615,7 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     },
     update: raw => update(raw, { refresh: true }),
     sketchy: () => startGame(),
+    compare: id => setComparing(id ?? null), // 0.10.0
     // 0.6.8 test hooks for the imported terrain: place a packet without the dialog, read the state, remove it.
     importDem: (packet, placement) => importDem(packet, placement),
     // 0.9.0: open a complete project object (QA scripts).
@@ -1520,6 +1662,7 @@ function applyReveal() {
   // Only the poles, heads and glows are hidden: hiding the lamp PointLights would change the light count and
   // recompile every material (about 2 s on an integrated GPU) at each toggle.
   model.lighting?.setHidden(hide);
+  compare?.guest?.each(m => m.lighting?.setHidden(hide));
 }
 function syncTimePlay() {
   const on = config.timeFlow;
@@ -1669,6 +1812,8 @@ function startDriving() {
     stopDriving();
     return;
   }
+  dropGuest();
+  optionsPanel.refresh();
   const saved = captureCamera();
   fit('perspective');
   controls.autoRotate = false;
@@ -1783,7 +1928,8 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 // One mirrored pass at reduced resolution; the meadow and the water itself are left out of it.
-function renderReflection() {
+// 0.10.0: while two options are compared, `half` refreshes one side per call, in turn.
+function renderReflection(half = false) {
   const w = materials.water.userData.water;
   w.reflectionStrength.value = 0;
   if (!model.waters.length || !model.setting.visible || tier().reflection <= 0) return;
@@ -1793,8 +1939,18 @@ function renderReflection() {
       ...model.setting.children.filter(o => o.name === 'Meadow blades' || o.name === 'Meadow flowers'),
       ...weather.objects,
     ];
-  const level = model.waters[0].userData.level;
-  if (!reflection.render(renderer, scene, camera, level, { hidden, shown: [sky.mesh] })) return;
+  const level = model.waters[0].userData.level,
+    reflect = mirror => mirror.render(renderer, scene, camera, level, { hidden, shown: [sky.mesh] });
+  if (compare?.guest) {
+    keepShadows();
+    compare.mirror ??= createPlanarReflection();
+    compare.mirror.setScale(tier().reflection);
+    const turn = half && compare.mirrored ? [(compare.turn ^= 1)] : [0, 1];
+    let done = true;
+    for (const side of turn) withSide(side, () => (done = reflect(side ? compare.mirror : reflection)));
+    if (!done) return;
+    compare.mirrored = true;
+  } else if (!reflect(reflection)) return;
   w.reflection.value = reflection.texture;
   w.reflectionMatrix.value.copy(reflection.matrix);
   w.reflectionStrength.value = config.waterStyle === 'glossy' ? 1 : 0.9;
@@ -1987,6 +2143,7 @@ async function boot() {
       shadowDirty = true;
     }
     if (moving) animateTraffic(model, dt);
+    if (moving) compare?.guest?.each(m => animateTraffic(m, dt));
     const flowing = model.waters.length > 0;
     if (flowing) {
       flowTime += dt;
@@ -2043,7 +2200,7 @@ async function boot() {
       const start = performance.now(),
         timing = $('perf-hud').hidden ? null : beginGpuTimer();
       renderer.info.reset();
-      if (game ? frameCount % 3 === 0 : cameraMoved || frameCount % 2 === 0 || !reflection.texture) renderReflection();
+      if (game ? frameCount % 3 === 0 : cameraMoved || frameCount % 2 === 0 || !reflection.texture) renderReflection(true);
       renderElevationDims();
       draw();
       timing?.end();
@@ -2147,6 +2304,8 @@ async function startGame() {
   if (game || gameSaved || !model) return;
   if ($('about').open) $('about').close();
   stopDriving(false);
+  dropGuest();
+  optionsPanel?.refresh();
   if (fly) {
     fly = null;
     controls.enabled = true;
@@ -2420,7 +2579,8 @@ $('reset').onclick = () => selectPreset(presets[0].id);
 async function selectPreset(id) {
   const preset = presets.find(p => p.id === id);
   if (!preset) return;
-  await update(makePreset(id), { refresh: true, heavy: true, baseline: true });
+  // 0.10.0: with several options, a concept fills the one being edited.
+  await update({ ...makePreset(id), options: config.options }, { refresh: true, heavy: true, baseline: !config.options });
   fit('perspective');
   restoreCamera(preset.camera);
   $('preset').value = id;
@@ -2502,10 +2662,10 @@ $('file').onchange = async () => {
   try {
     const file = $('file').files[0];
     if (!file) return;
-    if (/\.bs3dproject$/i.test(file.name) || file.size > 24000) {
+    if (/\.bs3dproject$/i.test(file.name) || file.size > 400000) {
       if (file.size > 200 * 1048576) throw Error('This project is larger than 200 MB.');
       const project = JSON.parse(await file.text());
-      if (project?.format !== 'bs3d-project') throw Error('Choose a BridgeSketch 3D configuration smaller than 24 KB, or a .bs3dproject file.');
+      if (project?.format !== 'bs3d-project') throw Error('Choose a BridgeSketch 3D configuration smaller than 400 KB, or a .bs3dproject file.');
       await openProject(project);
       return;
     }
@@ -2529,7 +2689,7 @@ $('share').onclick = async () => {
   history.replaceState(null, '', url);
   try {
     await navigator.clipboard.writeText(url.href);
-    notify('Link copied. It includes the bridge and camera view.');
+    notify(config.options ? `Link copied. It carries option ${activeOption(config)} only and the camera view: save the file to keep every option.` : 'Link copied. It includes the bridge and camera view.');
   } catch {
     notify('Copy this link to share the bridge and camera view.');
     clearTimeout(messageTimer);
@@ -2544,6 +2704,25 @@ $('share').onclick = async () => {
     field.select();
   }
 };
+// 0.10.0: the curtain and the names of both options on a snapshot of the comparison.
+function drawCurtain(ctx, { width, height }) {
+  const x = width * compare.split,
+    size = Math.round(height / 38),
+    pad = size * 0.6;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x - size / 12, 0, size / 6, height);
+  ctx.font = `600 ${size}px "Segoe UI", Arial, sans-serif`;
+  ctx.textBaseline = 'middle';
+  for (const [side, id] of [[-1, activeOption(config)], [1, compare.id]]) {
+    const text = `${id} · ${optionName(config, id)}`,
+      w = ctx.measureText(text).width + 2 * pad,
+      left = side < 0 ? x - w - pad : x + pad;
+    ctx.fillStyle = '#102d41e6';
+    ctx.fillRect(left, height - 3.4 * size, w, 2 * size);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, left + pad, height - 2.4 * size);
+  }
+}
 $('image').onclick = async () => {
   if (view === 'section') {
     download(
@@ -2617,6 +2796,7 @@ $('image').onclick = async () => {
       ctx.fillStyle = v;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    if (compare?.guest) drawCurtain(ctx, canvas);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (blob) {
       download(blob, fileBase() + '.png');
@@ -3080,6 +3260,29 @@ async function switchBridge(role) {
 }
 twinPanel = createTwinPanel({ $, getConfig: () => config, getOverlay: () => demOverlay, update, notify, switchBridge });
 twinPanel.refresh();
+optionsPanel = createOptions({
+  $,
+  getConfig: () => config,
+  update,
+  notify,
+  comparing: () => compare,
+  setComparing,
+  setSplit: split => {
+    compare.split = split;
+    needsRender = true;
+  },
+  volumes: () => {
+    try {
+      return [model, compare.guest].map(({ bridges }) =>
+        bridges.map(b => volumes(b, materials)).reduce((a, b) => ({ concrete: a.concrete + b.concrete, steel: a.steel + b.steel })),
+      );
+    } finally {
+      setActiveDem(mainDem());
+      applyFinishes(model.finish, materials);
+    }
+  },
+});
+optionsPanel.refresh();
 // QuickerAtlas can also open this page with #terrain-import and wait for { type: 'bs3d-ready' } before sending.
 const terrainHash = location.hash === '#terrain-import';
 if (terrainHash) {

@@ -141,6 +141,23 @@ function addDeckTraffic(deck, m, c, layout, variant, links) {
   });
 }
 
+// Finishes of a bridge, set on the shared materials. 0.10.0: on their own, so that two options can be drawn in turn.
+export function applyFinishes(cfg, m) {
+  // Paint is a dielectric satin finish; the albedo is calibrated (× 0.88) so a sunlit web at noon renders close
+  // to the selected AMS / hex swatch instead of lighter (the scene's key + sky light sum exceeds 1).
+  const paint = (mat, finish) => {
+    mat.color.set(steelFinishes[finish] ?? finish).multiplyScalar(finish === 'weathered' ? 1 : 0.88);
+    mat.metalness = finish === 'weathered' ? 0.03 : 0;
+    mat.roughness = finish === 'weathered' ? 0.92 : 0.55;
+    mat.envMapIntensity = 0.8;
+    mat.userData.weathered.value = finish === 'weathered' ? 1 : 0;
+  };
+  paint(m.steel, cfg.steelColor);
+  paint(m.steelFascia, cfg.fasciaColor === 'same' ? cfg.steelColor : cfg.fasciaColor);
+  // Concrete colour changes preserve the existing diffuse, normal and roughness maps.
+  for (const mat of [m.concrete, m.edge]) mat.color.set(concreteFinishes[cfg.concreteFinish] ?? mat.userData.originalColor);
+}
+
 // site: false leaves out the terrain, water, vegetation and lighting (the IFC export needs the bridge only).
 // 0.6.8: lights: true keeps the street lights and handrail LEDs of a site-less build (the IFC export lists them).
 // 0.6.8: `dem` ({ packet, placement, texture? }, see dem.mjs) puts the bridge on an imported terrain: ground height,
@@ -149,7 +166,9 @@ function addDeckTraffic(deck, m, c, layout, variant, links) {
 // 0.7.1: `variant` (1 for bridge B) gives a second bridge its own traffic: other vehicles, positions, speeds and gaps.
 // 0.10.0: `parts` ({ previous, context }) uses again the parts of the last build that no changed setting touches
 // (parts.mjs); model.parts is the `previous` of the next build.
-export function buildBridge(cfg, m, { batch = true, site = true, lights = site, dem, fills: ownFills = false, variant = 0, parts: reuse = null } = {}) {
+// 0.10.0: `guest`: a bridge shown on the site of another one (option compared, existing bridge): the settings of that site
+// on the shared materials are left alone. `siteContext`: what the site depends on besides this bridge.
+export function buildBridge(cfg, m, { batch = true, site = true, lights = site, dem, fills: ownFills = false, variant = 0, parts: reuse = null, guest = false, siteContext = '' } = {}) {
   if (dem !== undefined) setActiveDem(dem);
   const imported = dem === undefined ? !!getActiveDem() : !!dem;
   const active = getActiveDem(),
@@ -158,7 +177,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
           cfg,
           reuse.previous,
           [reuse.context ?? '', site, ownFills, variant, effectiveQuality(cfg.renderQuality), active ? [demKey(active), active.texture?.uuid, active.showImage, active.showBuildings] : ''].join('|'),
-          finishGroups,
+          batch ? finishGroups : () => {},
         )
       : null,
     // Reads of `c` are recorded for the part being built; `cfg` is read where the result is applied at every build.
@@ -178,26 +197,14 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       gspace: () => spacing(c),
     },
     pre = parts ? parts.derive(makers) : Object.fromEntries(Object.entries(makers).map(([name, make]) => [name, make()]));
-  // Paint is a dielectric satin finish; the albedo is calibrated (× 0.88) so a sunlit web at noon renders close
-  // to the selected AMS / hex swatch instead of lighter (the scene's key + sky light sum exceeds 1).
-  const paint = (mat, finish) => {
-    mat.color.set(steelFinishes[finish] ?? finish).multiplyScalar(finish === 'weathered' ? 1 : 0.88);
-    mat.metalness = finish === 'weathered' ? 0.03 : 0;
-    mat.roughness = finish === 'weathered' ? 0.92 : 0.55;
-    mat.envMapIntensity = 0.8;
-    mat.userData.weathered.value = finish === 'weathered' ? 1 : 0;
-  };
-  paint(m.steel, cfg.steelColor);
-  paint(m.steelFascia, cfg.fasciaColor === 'same' ? cfg.steelColor : cfg.fasciaColor);
+  applyFinishes(cfg, m);
   // Edge (fascia) girders can carry their own finish; interior girders keep the main one.
   const steelFor = g =>
     c.fasciaColor !== 'same' && (g === 0 || g === c.girders - 1) ? m.steelFascia : m.steel;
-  // Concrete colour changes preserve the existing diffuse, normal and roughness maps.
-  for (const mat of [m.concrete, m.edge]) mat.color.set(concreteFinishes[cfg.concreteFinish] ?? mat.userData.originalColor);
   const waterSpans = cfg.spans.filter(span => span.obstacle === 'water');
-  m.grass.userData.waterLevel.value = waterSpans.length ? Math.min(...waterSpans.map(span => span.elevation)) : -1e4;
-  m.grass.userData.lawn.value = cfg.environment === 'urban' ? 1 : 0;
-  m.grass.userData.fall.value = m.soil.userData.fall.value = cfg.terrainMode === 'fall' ? 1 : 0;
+  if (!guest) m.grass.userData.waterLevel.value = waterSpans.length ? Math.min(...waterSpans.map(span => span.elevation)) : -1e4;
+  if (!guest) m.grass.userData.lawn.value = cfg.environment === 'urban' ? 1 : 0;
+  if (!guest) m.grass.userData.fall.value = m.soil.userData.fall.value = cfg.terrainMode === 'fall' ? 1 : 0;
   const root = new T.Group();
   let deck = new T.Group(),
     structure = new T.Group(),
@@ -1335,23 +1342,31 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
   }
   };
   medianTrees.push(...part('approaches', planting(buildApproaches)));
-  const waters = site ? part('site', () => addEnvironment(c, m, setting, pre.fills)) : [];
+  const waters = site ? part('site', () => addEnvironment(c, m, setting, pre.fills), siteContext) : [];
   if (site && imported) m.grass.userData.waterLevel.value = waters.length ? Math.min(...waters.map(w => w.userData.level)) : -1e4;
   // 0.6.9: bridge B keeps its own approach fills on the terrain built by bridge A.
-  if (!site && ownFills) part('fills', () => addFills(m, setting, pre.fills, turf));
+  if (!site && ownFills) part('fills', () => {
+    const own = new T.Group(); // 0.10.0: apart from the terrain, like the fills of the site's bridge
+    own.name = 'Approach fills';
+    setting.add(own);
+    addFills(m, own, pre.fills, turf);
+  });
   // 0.7.1: on an imported site, a drawn road that passes the end of an approach continues it: same width, crossfall,
   // markings, and the deck traffic drives on (route.ext). Site builds and bridge B only (the IFC export has no site).
   let links = null;
   const D = imported && (site || ownFills) ? getActiveDem() : null;
   if (D && demSite(D).roadStrips.length) [links, medianTrees] = part('links', () => {
-    const trees = [...medianTrees];
+    const trees = [...medianTrees],
+      own = new T.Group(); // 0.10.0
+    own.name = 'Road links';
+    setting.add(own);
     const base = c.laneCount ? m.asphalt : m.concrete,
       pavement = new T.MeshStandardMaterial({ color: base.color, map: base.map, normalMap: base.normalMap, roughness: base.roughness, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     pavement.userData.ownedMaterial = true;
     // 0.9.0: the median island is drawn double-sided (open profile along the extension).
     const curb = new T.MeshStandardMaterial({ color: m.concrete.color, map: m.concrete.map, normalMap: m.concrete.normalMap, roughness: m.concrete.roughness, side: T.DoubleSide });
     curb.userData.ownedMaterial = true;
-    const links = buildLinks(c, D, terrainSampler(c), { road: pavement, shoulder: turf, curb, turf }, setting, pre.layout, trees);
+    const links = buildLinks(c, D, terrainSampler(c), { road: pavement, shoulder: turf, curb, turf }, own, pre.layout, trees);
     if (!links.any || !pre.layout.medianWidth || !c.medianApproach) curb.dispose();
     if (!links.any) pavement.dispose();
     return [links, trees];
@@ -1374,7 +1389,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
   }
   // Water marks on piers standing in the (first) river.
   const stain = m.concrete.userData.stain;
-  if (stain) {
+  if (stain && !guest) {
     const axis = waters[0]?.userData.axis;
     stain.level.value = axis ? waters[0].userData.level : -1e4;
     if (axis) {
@@ -1489,6 +1504,8 @@ function mseWallMaterial(concrete) {
   return mat;
 }
 
+// Groups of the setting that belong to the bridge rather than to the site.
+export const BRIDGE_GROUND = ['Approach fills', 'Road links', 'Median trees'];
 function finishGroups({ deck, structure, haunches, setting }) {
   for (const group of [deck, setting])
     for (const vehicle of group.children.find(o => o.name === 'Traffic')?.children ?? []) {
@@ -1496,7 +1513,9 @@ function finishGroups({ deck, structure, haunches, setting }) {
       else mergeVehicle(vehicle);
       setWheelSpeed(vehicle, vehicle.userData.route.speed ?? 30);
     }
-  for (const group of [deck, haunches, structure, setting]) batchMeshes(group);
+  // 0.10.0: approach fills and road links stay apart from the terrain, to be hidden with their bridge.
+  const own = setting.children.filter(o => BRIDGE_GROUND.includes(o.name));
+  for (const group of [deck, haunches, structure, setting, ...own]) batchMeshes(group);
 }
 
 // Merge repeated static surfaces by material while preserving the three visibility layers.

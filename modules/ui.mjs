@@ -359,7 +359,7 @@ export function showRestoreBar(entry, { onRestore, onDismiss }) {
   try {
     when = new Date(entry.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   } catch {}
-  $('restore-info').textContent = `${entry.config?.name || 'Unnamed variant'}${when ? ' · last change ' + when : ''}`;
+  $('restore-info').textContent = `${entry.config?.name || 'Unnamed option'}${when ? ' · last change ' + when : ''}`;
   bar.hidden = false;
   $('restore-apply').onclick = () => {
     bar.hidden = true;

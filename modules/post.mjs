@@ -104,16 +104,19 @@ export function createPost(renderer, { levels = 5 } = {}) {
   };
   return {
     // Strength 0 renders straight to the canvas (Performance tier, or post-processing turned off).
-    render(scene, view, { strength = 0.1, threshold = 0.82, vignette = 0.08 } = {}) {
+    render(scene, view, { strength = 0.1, threshold = 0.82, vignette = 0.08, paint = null } = {}) {
+      // 0.10.0: paint(target) draws the scene itself (two options, one on each side of the curtain).
       if (!(strength > 0)) {
         renderer.setRenderTarget(null);
-        renderer.render(scene, view);
+        if (paint) paint(null);
+        else renderer.render(scene, view);
         return;
       }
       resize();
       const autoClear = renderer.autoClear;
       renderer.setRenderTarget(sceneTarget);
-      renderer.render(scene, view);
+      if (paint) paint(sceneTarget);
+      else renderer.render(scene, view);
       renderer.autoClear = true;
       downsample.uniforms.threshold.value = threshold;
       let src = sceneTarget;

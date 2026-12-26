@@ -689,7 +689,7 @@ const cosmeticKeys = new Set([
   'version', 'name', 'steelColor', 'fasciaColor', 'barrierType', 'leftRailing', 'rightRailing', 'sidewalkRailing',
   'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity', 'truckShare',
   'waterStyle', 'skyMode', 'renderQuality', 'fog', 'weather', 'background', 'timeOfDay', 'timeFlow', 'trainStyle',
-  'centreLine', 'concreteFinish', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
+  'options', 'phases', 'centreLine', 'concreteFinish', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
   // Pier details: the meadow clearance around supports depends only on the support lines.
   'pierType', 'columns', 'columnShape', 'columnDiameter', 'columnThickness', 'columnSpread', 'bentWidth',
   'bentThickness', 'bentEndThickness', 'bentTaperStart', 'hammerheadWidth', 'hammerheadThickness', 'wallThickness',
@@ -879,7 +879,11 @@ export function addEnvironment(c, m, parent, fills) {
     season = c.terrainMode === 'snow' ? 'snow' : c.terrainMode === 'fall' ? 'fall' : 'summer',
     riverReach = Math.hypot(extent / 2, halfZ) + 8,
     riverSteps = Math.ceil(riverReach);
-  addFills(m, parent, fills, ground);
+  // 0.10.0: in a group of their own, hidden when another option or the phases of the works are shown (scene.mjs)
+  const ownFills = new T.Group();
+  ownFills.name = 'Approach fills';
+  parent.add(ownFills);
+  addFills(m, ownFills, fills, ground);
   // 0.6.8: on imported terrain the DTM and its zones replace the crossings, the river and the procedural scenery.
   if (!D)
     c.spans.forEach((s, i) => {

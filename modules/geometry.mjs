@@ -1,5 +1,6 @@
 import { concreteTypes, edgeWidth } from './deck-profiles.mjs';
 import { cleanTwin } from './twin.mjs';
+import { cleanOptions, cleanPhases, linkConfig } from './options.mjs';
 
 export const defaults = {
   version: 1,
@@ -112,6 +113,9 @@ export const defaults = {
   seed: 17,
   // 0.6.9: bridge B on the same imported site (see twin.mjs); null = one bridge.
   twin: null,
+  // 0.10.0: other options of the project, and construction in phases of this bridge (see options.mjs); null = none.
+  options: null,
+  phases: null,
   trainStyle: 'mixed',
   medianType: 'none',
   medianWidth: 1.2,
@@ -834,7 +838,9 @@ export function validate(raw) {
   // Limit end slopes for a readable concept model, without suggesting design compliance.
   if (c.profile === 'crest' && (4 * c.rise) / totalLength(c) > 0.12)
     throw Error('Reduce crest rise for this bridge length.');
+  c.phases = cleanPhases(c.phases);
   c.twin = cleanTwin(c.twin, c);
+  c.options = cleanOptions(c.options, c);
   return c;
 }
 // 0.9.1: a horizontal curve runs over the whole road, bridge and approaches (the approaches used to leave on tangents).
@@ -1067,7 +1073,7 @@ export function waterGroups(c) {
   return groups;
 }
 export function encodeConfig(c, camera) {
-  return encodeURIComponent(JSON.stringify({ config: c, camera }));
+  return encodeURIComponent(JSON.stringify({ config: linkConfig(c), camera }));
 }
 export function decodeConfig(hash) {
   if (hash.length > 24000) throw Error('The shared configuration is too large.');
