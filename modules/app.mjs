@@ -58,6 +58,8 @@ import {
   frameShadows,
 } from './scene.mjs';
 import { makeSky } from './sky.mjs';
+import { createHorizon } from './horizon.mjs';
+import { createNearShadow } from './near-shadow.mjs';
 import {
   CURB_HEIGHT,
   RAIL_311A,
@@ -81,7 +83,7 @@ import { renderSettings, effectiveQuality, setGpuName, stepDownAuto, gpuInfo } f
 import { createHistory } from './history.mjs';
 import { createDemImport, saveOverlay, loadOverlay, clearOverlay } from './dem-ui.mjs';
 import { siteSun } from './terrain-packet.mjs';
-import { roadFootprints, intersectsRoad, setActiveDem, setTwinZone, setGroundOverride, terrainSampler } from './terrain.mjs';
+import { roadFootprints, intersectsRoad, setActiveDem, setTwinRoads, setTwinZone, setGroundOverride, terrainSampler } from './terrain.mjs';
 import { setGroundPartner } from './dem.mjs';
 import { ROLES, otherConfig, placementOf, twinPlacement, twinToA, aToTwin, switchTo, mainRole, mainPlacement, pairFromA } from './twin.mjs';
 import { createTwinPanel } from './twin-ui.mjs';
@@ -163,8 +165,16 @@ const tier = () => renderSettings[effectiveQuality(config.renderQuality)];
 let post = null;
 // Every visible frame goes through the bloom chain unless the tier or the Glow option turns it off.
 // 0.7.2: the north badge of imported sites (bottom left, 0.6.9) is gone; the import dialog keeps its north arrow.
+// 0.10.0: country around the site (horizon.mjs), kept outside the model: measurements, framing and exports ignore it.
+let horizon = null,
+  nearShadow = null; // 0.10.0: sharp shadows around the point looked at (near-shadow.mjs)
+const siteTerrain = () => {
+  let found = null;
+  model.root.traverse(o => (found ??= o.userData.horizon ? o : null));
+  return found;
+};
 const draw = () => {
-  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0 });
+  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0, ao: tier().ao ?? 0 });
 };
 // Frame statistics for the Stats overlay and the Auto quality: loop rate, CPU time and GPU time (timer query).
 const perf = { frames: 0, since: 0, fps: 0, cpu: 0, gpu: null, lowSince: null, query: null, ext: null };
@@ -1323,6 +1333,7 @@ function buildPair(next, fresh = false) {
       partsMoved ||= g.model.reused > 0;
       zones.push({ zones: roadFootprints(g.c), to: between(site, g) });
     }
+    setTwinRoads(guests.map(g => ({ c: g.c, to: between(g, site) })));
     setTwinZone((x, z, margin = 0) =>
       zones.some(({ zones: list, to }) => {
         const [u, v] = to(x, z);
@@ -1333,6 +1344,7 @@ function buildPair(next, fresh = false) {
   } catch (e) {
     for (const g of guests) if (g.model) disposeModel(g.model);
     setTwinZone(null);
+    setTwinRoads(null);
     setActiveDem(dm);
     throw e;
   }
@@ -1403,6 +1415,8 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   scene.add(model.root);
   applyReveal();
   model.setting.visible = view !== 'elevation';
+  horizon.set(siteTerrain());
+  horizon.show(view === 'perspective');
   // The sky dome is the backdrop and the reflected sky; clouds are optional.
   sky.mesh.visible = true;
   sky.setClouds(config.skyMode === 'clouds' || config.weather === 'rain' || config.weather === 'snow');
@@ -1563,6 +1577,7 @@ function fit(mode = 'perspective') {
     return;
   }
   model.setting.visible = mode !== 'elevation';
+  horizon.show(mode === 'perspective'); // 0.10.0: a backdrop, not part of the drawings
   shadowDirty = true;
   view = mode;
   camera = mode === 'perspective' ? perspectiveCamera : orthoCamera;
@@ -1792,6 +1807,7 @@ function renderReflection() {
       ...model.waters,
       ...model.setting.children.filter(o => o.name === 'Meadow blades' || o.name === 'Meadow flowers'),
       ...weather.objects,
+      ...horizon.waters,
     ];
   const level = model.waters[0].userData.level;
   if (!reflection.render(renderer, scene, camera, level, { hidden, shown: [sky.mesh] })) return;
@@ -1847,6 +1863,7 @@ async function boot() {
   sun.shadow.normalBias = 0.04;
   sun.shadow.bias = -0.00015;
   scene.add(sun);
+  nearShadow = createNearShadow(scene, sun);
   const fill = new T.DirectionalLight(0xd4eaff, 1.15);
   fill.position.set(50, 35, -45);
   scene.add(fill);
@@ -1868,6 +1885,7 @@ async function boot() {
   controls.maxPolarAngle = Math.PI * 0.5;
   controls._customWheelEvent = normalizedWheel;
   materials = makeMaterials(() => (needsRender = true));
+  horizon = createHorizon(scene, materials);
   // 0.6.8: the imported terrain of the previous session comes back with the page (IndexedDB), if the user kept one.
   try {
     const saved = await loadOverlay();
@@ -1949,6 +1967,7 @@ async function boot() {
     if (document.hidden) return;
     if (frozen) {
       if (needsRender) {
+        scene.userData.lights.sun.shadow.autoUpdate = true;
         renderer.shadowMap.needsUpdate = true;
         renderReflection();
         draw();
@@ -2035,10 +2054,20 @@ async function boot() {
     if ((needsRender || animated) && due) {
       if (shadowSoft && time - shadowAt > 500) shadowDirty = true;
       if (shadowFlow && time - shadowAt > 2000) shadowDirty = true;
-      if (shadowDirty && scene.userData.lights.sun.shadow.intensity > 0) {
+      const { shadow } = scene.userData.lights.sun,
+        renewed = shadowDirty && shadow.intensity > 0;
+      if (renewed) {
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = shadowSoft = shadowFlow = false;
         shadowAt = time;
+      }
+      // 0.10.0: the near map alone is drawn when only the view moved.
+      shadow.autoUpdate = true;
+      const nearOn = view === 'perspective' && tier().shadow >= 4096;
+      if (nearShadow.frame(camera, controls.target, scene.userData.radius ?? 120, time, { on: nearOn, renewed, forward: driving || !!game }) && !renewed) {
+        shadow.autoUpdate = false;
+        shadow.needsUpdate = false;
+        renderer.shadowMap.needsUpdate = true;
       }
       const start = performance.now(),
         timing = $('perf-hud').hidden ? null : beginGpuTimer();
@@ -2574,6 +2603,7 @@ $('image').onclick = async () => {
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
+    sun.shadow.autoUpdate = true;
     renderer.shadowMap.needsUpdate = true;
     grassUniforms.grassNear.value = 120;
     grassUniforms.grassFar.value = 400;
