@@ -2383,3 +2383,16 @@ body[data-editing='D'] .sidebar { box-shadow: inset 4px 0 0 #00785A; }
   .compare-name { max-width: 88px; }
   .compare-bar select { max-width: 104px; }
 }
+/* 0.10.0: construction phases (modules/phases-ui.mjs) */
+.works-bar { z-index: 3; padding-left: 8px; width: min(560px, calc(100% - 20px)); }
+.works-bar[hidden], .section-view .works-bar { display: none; }
+.works-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.works-text { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.works-text span { font-weight: 500; color: #d9f5eb; }
+.works-text span.closed { color: #ffd9a8; font-weight: 700; }
+.works-main input { width: 100%; margin: 0; accent-color: var(--mint); }
+.compare-bar button:disabled { opacity: 0.4; cursor: default; }
+.wide-button { width: 100%; min-height: 34px; margin-top: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-input); background: var(--paper); color: var(--teal-ink); font: inherit; font-weight: 600; cursor: pointer; }
+.wide-button:hover { background: var(--head-hover); }
+.wide-button[aria-pressed='true'] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.wide-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

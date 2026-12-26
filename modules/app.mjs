@@ -85,9 +85,11 @@ import { siteSun } from './terrain-packet.mjs';
 import { roadFootprints, intersectsRoad, setActiveDem, setTwinZone, setGroundOverride, terrainSampler } from './terrain.mjs';
 import { setGroundPartner } from './dem.mjs';
 import { ROLES, placementOf, aToTwin, twinToA, switchTo, mainRole, mainPlacement, pairFromA } from './twin.mjs';
-import { activeOption, optionConfig, optionIds, optionName } from './options.mjs';
+import { activeOption, existingBridge, optionConfig, optionIds, optionName, phaseLimit } from './options.mjs';
 import { buildGuest, groundZones, groupOf, ownObjects, place, volumes } from './guest.mjs';
 import { createOptions } from './options-ui.mjs';
+import { buildWorks } from './phases.mjs';
+import { createPhases } from './phases-ui.mjs';
 import { createTwinPanel } from './twin-ui.mjs';
 import {
   isNum,
@@ -168,7 +170,7 @@ let post = null;
 // Every visible frame goes through the bloom chain unless the tier or the Glow option turns it off.
 // 0.7.2: the north badge of imported sites (bottom left, 0.6.9) is gone; the import dialog keeps its north arrow.
 const draw = () => {
-  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0, paint: compare?.guest ? paintSides : null });
+  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0, paint: compare?.guest ? paintSides : worksShown() ? paintWorks : null });
 };
 // Frame statistics for the Stats overlay and the Auto quality: loop rate, CPU time and GPU time (timer query).
 const perf = { frames: 0, since: 0, fps: 0, cpu: 0, gpu: null, lowSince: null, query: null, ext: null };
@@ -614,6 +616,7 @@ function updateGroupMeta() {
     'model-spans': `${count(c.spans.length, 'span')} · ${totalLength(c).toFixed(0)} m`,
     'model-align': c.curved ? `Curved · R ${c.radius} m` : 'Straight',
     'model-skew': `${c.skew}° · ${c.elevation} m`,
+    'model-phases': c.phases ? `${Math.min(c.phases.count, phaseLimit(c))} phases` : 'None',
     'model-profile': c.profile === 'crest' ? `Crest ${c.rise} m` : `Grade ${c.grade} %`,
     'deck-road': `${c.width} m · ${c.laneCount === 0 ? 'no lane' : count(c.laneCount, 'lane')}${c.trafficMode === 'cyclists' ? ' · cycling' : ''}`,
     'deck-crossfall': label('crossfall'),
@@ -1293,7 +1296,7 @@ function buildPair(next, fresh = false) {
       return model;
     },
     // 0.10.0: while two options are compared, the site is cleared for both (its own part only is built again).
-    extra = compare ? groundZones(optionConfig(next, compare.id)) : null,
+    extra = compare ? groundZones(optionConfig(next, compare.id)) : works && next.phases?.existing && !next.twin ? groundZones(existingBridge(next)) : null,
     siteContext = extra && extra.key !== groundZones(pairFromA(next)).key ? extra.key : '';
   partsMoved = false;
   if (!next.twin) {
@@ -1397,6 +1400,87 @@ function syncGuest() {
   scene.add(compare.guest.root);
   compare.guest.each(m => m.lighting?.setOn(lightsOn(config.timeOfDay)));
 }
+// 0.10.0: construction phases (phases.mjs) of the bridge being edited. works = null outside of that view.
+let works = null, // { step, kit, guest, hidden }
+  phasesPanel = null;
+const worksShown = () => !!works?.kit && works.step < works.kit.last;
+const calm = () => frozen || matchMedia('(prefers-reduced-motion: reduce)').matches;
+function syncWorks() {
+  const existing = existingBridge(config),
+    main = model.bridges[0],
+    previous = works;
+  works = { step: previous.step, kit: null, guest: null, hidden: [] };
+  previous.kit?.dispose();
+  try {
+    // An existing bridge like the new one is cut from the model on screen.
+    let old = main.model;
+    if (config.phases.existing) {
+      const a = placementOf(config, 'A'),
+        sampler = demOverlay ? null : terrainSampler(model.finish);
+      works.guest = buildGuest(existing, {
+        materials,
+        dem: mainDem(),
+        ground: sampler && ((x, z) => sampler(...(a ? aToTwin(a, x, z) : [x, z]))),
+        previous: previous.guest,
+        key: JSON.stringify([config.twin, config.spans, config.elevation, config.approach]),
+        name: 'Existing bridge',
+      });
+      old = works.guest.bridges[0].model;
+    }
+    works.kit = buildWorks({ c: config, model: main.model, existing, old, materials });
+  } finally {
+    setActiveDem(mainDem());
+    applyFinishes(model.finish, materials);
+    previous.guest?.dispose();
+  }
+  if (!works.kit) return dropWorks();
+  works.step = Math.min(works.step, works.kit.last);
+  works.hidden = ownObjects([main]);
+  works.kit.show(works.step, false);
+  works.kit.setReveal($('reveal').checked);
+  scene.add(works.kit.root);
+}
+function dropWorks() {
+  works?.kit?.dispose();
+  works?.guest?.dispose();
+  works = null;
+  shadowDirty = needsRender = true;
+}
+// The works stand in for the bridge being edited while a picture is drawn.
+function withWorks(fn) {
+  const hidden = works.hidden.filter(o => o.visible);
+  works.kit.setGround(model.setting.visible);
+  for (const o of hidden) o.visible = false;
+  try {
+    fn();
+  } finally {
+    for (const o of hidden) o.visible = true;
+  }
+}
+const paintWorks = () => withWorks(() => renderer.render(scene, camera));
+async function setWorks(on, next = null) {
+  const before = model.siteContext;
+  if (on) {
+    stopDriving();
+    dropGuest();
+    if (view === 'section') fit('perspective'), showView('perspective');
+    works ??= { step: 0, kit: null, guest: null, hidden: [] };
+  } else dropWorks();
+  try {
+    if (on || before) await update(next ?? config, { noHistory: !next });
+  } catch (e) {
+    dropWorks();
+    notify(e.message, true);
+  }
+  optionsPanel.refresh();
+  phasesPanel.refresh();
+}
+function setWorksStep(step) {
+  if (!works?.kit) return;
+  works.step = Math.max(0, Math.min(works.kit.last, step));
+  works.kit.show(works.step, !calm());
+  shadowDirty = needsRender = true;
+}
 function dropGuest() {
   if (!compare) return;
   compare.guest?.dispose();
@@ -1412,6 +1496,7 @@ async function setComparing(id) {
   if (id === null) dropGuest();
   else {
     stopDriving();
+    dropWorks();
     if (view === 'section') fit('perspective'), showView('perspective');
     compare ??= { id, split: 0.5, guest: null, objects: [], shadow: null, stale: [true, true], mirror: null, turn: 0 };
     compare.id = id;
@@ -1423,6 +1508,7 @@ async function setComparing(id) {
     notify(e.message, true);
   }
   optionsPanel.refresh();
+  phasesPanel.refresh();
 }
 // Runs fn with one side only on screen: 0 = the option being edited, 1 = the other one.
 function withSide(side, fn) {
@@ -1541,6 +1627,14 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
       dropGuest();
       notify(`The comparison was closed: ${e.message}`, true);
     }
+  if (works && !config.phases) dropWorks();
+  if (works)
+    try {
+      syncWorks();
+    } catch (e) {
+      dropWorks();
+      notify(`The construction phases were closed: ${e.message}`, true);
+    }
   applyReveal();
   model.setting.visible = view !== 'elevation';
   // The sky dome is the backdrop and the reflected sky; clouds are optional.
@@ -1577,6 +1671,7 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   }
   twinPanel?.refresh();
   optionsPanel?.refresh();
+  phasesPanel?.refresh();
   if (view === 'section') renderSection();
   const L = totalLength(config);
   $('length').innerHTML = `${L.toFixed(1)} <small>m</small>`;
@@ -1616,6 +1711,11 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     update: raw => update(raw, { refresh: true }),
     sketchy: () => startGame(),
     compare: id => setComparing(id ?? null), // 0.10.0
+    phases: async step => {
+      if (step === null || !works) await setWorks(step !== null);
+      if (step !== null) setWorksStep(step), phasesPanel.refresh();
+      return works?.kit && { step: works.step, last: works.kit.last, ...works.kit.text(works.step) };
+    },
     // 0.6.8 test hooks for the imported terrain: place a packet without the dialog, read the state, remove it.
     importDem: (packet, placement) => importDem(packet, placement),
     // 0.9.0: open a complete project object (QA scripts).
@@ -1663,6 +1763,7 @@ function applyReveal() {
   // recompile every material (about 2 s on an integrated GPU) at each toggle.
   model.lighting?.setHidden(hide);
   compare?.guest?.each(m => m.lighting?.setHidden(hide));
+  works?.kit?.setReveal(hide);
 }
 function syncTimePlay() {
   const on = config.timeFlow;
@@ -1813,7 +1914,9 @@ function startDriving() {
     return;
   }
   dropGuest();
+  dropWorks();
   optionsPanel.refresh();
+  phasesPanel.refresh();
   const saved = captureCamera();
   fit('perspective');
   controls.autoRotate = false;
@@ -1950,7 +2053,12 @@ function renderReflection(half = false) {
     for (const side of turn) withSide(side, () => (done = reflect(side ? compare.mirror : reflection)));
     if (!done) return;
     compare.mirrored = true;
-  } else if (!reflect(reflection)) return;
+  } else {
+    let done = true;
+    if (worksShown()) withWorks(() => (done = reflect(reflection)));
+    else done = reflect(reflection);
+    if (!done) return;
+  }
   w.reflection.value = reflection.texture;
   w.reflectionMatrix.value.copy(reflection.matrix);
   w.reflectionStrength.value = config.waterStyle === 'glossy' ? 1 : 0.9;
@@ -2144,6 +2252,8 @@ async function boot() {
     }
     if (moving) animateTraffic(model, dt);
     if (moving) compare?.guest?.each(m => animateTraffic(m, dt));
+    if (moving && worksShown()) animateTraffic({ config, vehicles: works.kit.vehicles(works.step) }, dt);
+    if (works?.kit?.move(dt)) shadowSoft = needsRender = true;
     const flowing = model.waters.length > 0;
     if (flowing) {
       flowTime += dt;
@@ -2305,7 +2415,9 @@ async function startGame() {
   if ($('about').open) $('about').close();
   stopDriving(false);
   dropGuest();
+  dropWorks();
   optionsPanel?.refresh();
+  phasesPanel?.refresh();
   if (fly) {
     fly = null;
     controls.enabled = true;
@@ -3283,6 +3395,8 @@ optionsPanel = createOptions({
   },
 });
 optionsPanel.refresh();
+phasesPanel = createPhases({ $, getConfig: () => config, update, notify, works: () => works, setWorks, setStep: setWorksStep });
+phasesPanel.refresh();
 // QuickerAtlas can also open this page with #terrain-import and wait for { type: 'bs3d-ready' } before sending.
 const terrainHash = location.hash === '#terrain-import';
 if (terrainHash) {
