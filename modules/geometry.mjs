@@ -49,6 +49,8 @@ export const defaults = {
   // 0.9.1: traffic speed on the right-hand lane (km/h; +5 km/h per lane to its left) and density (vehicles per km and lane).
   trafficSpeed: 50,
   trafficDensity: 15,
+  // 0.10.0: share of trucks and road trains in the traffic (%); 31 = the mix of the earlier versions.
+  truckShare: 31,
   waterStyle: 'glossy',
   skyMode: 'clouds',
   // 0.6.7: Medium (balanced) by default for every example; the atmospheric haze option is gone.
@@ -524,6 +526,7 @@ export function validate(raw) {
     medianTreeSpacing: [0, 30],
     trafficSpeed: [10, 120],
     trafficDensity: [0, 40],
+    truckShare: [0, 100],
     laneCount: [0, 8],
     sidewalkWidth: [0.5, 6],
     boxTopWidth: [0.8, 15],

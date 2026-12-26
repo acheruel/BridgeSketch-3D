@@ -133,7 +133,7 @@ function addDeckTraffic(deck, m, c, layout, variant, links) {
     max = Math.max(1, Math.floor(MAX_DECK_VEHICLES / lanes));
   layout.laneCenters.forEach((u, lane) => {
     const roll = trafficRoll(variant, c.seed, lane),
-      kind = k => (c.trafficMode === 'cyclists' ? 'cyclist' : trafficKind(Math.floor(roll(k * 3 + 101) * 29))),
+      kind = k => (c.trafficMode === 'cyclists' ? 'cyclist' : trafficKind(Math.floor(roll(k * 3 + 101) * (c.truckShare === 31 ? 29 : 2900)), c.truckShare)),
       forward = laneForward(c, lane);
     // the lane check of vehicle() is made inside the bridge run (fitAt); a continuation road is placed later (route.ext)
     for (const { s, type } of laneFill(start, end, c.trafficDensity, kind, roll, max))

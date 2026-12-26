@@ -36,7 +36,7 @@ const sceneOf = c => pick(c, SCENE_KEYS.filter(k => k !== 'twin'));
 function legacyBridge(t, c) {
   const bridge = { ...bridgeOf(c), name: `${c.name || 'Bridge'} · B`.slice(0, 60) };
   if (Array.isArray(t.spans) && t.spans.length)
-    bridge.spans = t.spans.slice(0, 8).map((length, i) => ({ ...(c.spans[i] ?? c.spans.at(-1)), length: num(length, 10, 150, 25) }));
+    bridge.spans = t.spans.slice(0, 8).map((length, i) => ({ ...(c.spans[i] ?? c.spans.at(-1)), length: num(length, 3, 150, 25) }));
   for (const k of ['width', 'material', 'skew', 'grade', 'elevation']) if (t[k] !== undefined) bridge[k] = t[k];
   if (t.grade !== undefined && t.grade !== c.grade) bridge.profile = 'constant';
   if (bridge.width < c.width) delete bridge.laneCount;

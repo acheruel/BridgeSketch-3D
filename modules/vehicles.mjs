@@ -5,8 +5,13 @@ import { VEHICLE_BUILDERS, VEHICLE_SPECS, buildTractor } from './car-models.mjs'
 // 0.6.6: procedural vehicles with realistic proportions (car-models.mjs) replace the Kenney Car Kit meshes.
 export const vehicleKinds = Object.freeze(['sedan', 'suv', 'hatchback', 'pickup', 'van', 'truck', 'semi', 'double']);
 // Four of each ordinary vehicle for every road train.
-export function trafficKind(index) {
+export function trafficKind(index, share = 31) {
   const slot = Math.abs(Math.trunc(index)) % 29;
+  // 0.10.0: chosen share of trucks (31 % = the table below, as before). The digits of the index choose the vehicle.
+  if (share !== 31) {
+    const heavy = (((Math.abs(Math.trunc(index)) * 61) % 100) + 0.5) < share;
+    return heavy ? ['truck', 'semi', 'semi', 'truck', 'semi', 'double'][slot % 6] : vehicleKinds[slot % 5];
+  }
   return slot === 28 ? 'double' : vehicleKinds[slot % (vehicleKinds.length - 1)];
 }
 const surface = (color, roughness = 0.5, metalness = 0) => new T.MeshStandardMaterial({ color, roughness, metalness });
