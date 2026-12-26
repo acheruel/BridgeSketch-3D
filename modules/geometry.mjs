@@ -365,6 +365,7 @@ const rad = d => (d * Math.PI) / 180;
 // Vertical offset of the deck surface at u (m across) relative to the profile grade line: crown with 2 % on
 // each side of the crown line, or a uniform crossfall. Everything built on the deck follows it.
 export function crossAt(c, u) {
+  c = c.$cross ?? c;
   const d = u - (c.crownOffset ?? 0);
   if (c.crossfall === 'crown') return -0.02 * Math.abs(d);
   if (c.crossfall === 'right') return (-(c.crossSlope ?? 2) / 100) * d;
@@ -748,6 +749,7 @@ export const arcHalf = c => {
   return Math.max(L / 2, Math.min(L / 2 + c.approach + 18, ARC_TURN * c.radius));
 };
 export function frame(c, s, u = 0) {
+  c = c.$line ?? c; // 0.10.0: see parts.mjs
   const L = totalLength(c);
   if (c.curved && Math.abs(s - L / 2) > arcHalf(c)) {
     const end = L / 2 + Math.sign(s - L / 2) * arcHalf(c),
@@ -800,6 +802,7 @@ function makeInverse(c) {
   };
 }
 export function profile(c, s) {
+  c = c.$profile ?? c;
   const L = totalLength(c);
   if (c.profile === 'constant') return c.elevation + (s * c.grade) / 100;
   // Tangent extensions keep the short approaches continuous at both ends.
@@ -807,14 +810,28 @@ export function profile(c, s) {
   if (s > L) return c.elevation - (4 * c.rise * (s - L)) / L;
   return c.elevation + (4 * c.rise * s * (L - s)) / (L * L);
 }
+// 0.10.0: the solutions are kept per configuration: every vertex of a girder asks again for the same few support lines.
+const solved = new WeakMap();
 export function supportStation(c, station, u) {
-  if (!c.curved) return station + u * Math.tan(rad(c.skew));
+  c = c.$line ?? c;
+  const k = Math.tan(rad(c.skew));
+  if (!c.curved) return station + u * k;
+  const L = totalLength(c);
+  let memo = solved.get(c);
+  if (!memo || memo.L !== L || memo.R !== c.radius || memo.D !== c.direction || memo.A !== c.approach || memo.S !== c.skew)
+    solved.set(c, (memo = { L, R: c.radius, D: c.direction, A: c.approach, S: c.skew, lines: new Map() }));
+  let line = memo.lines.get(u);
+  if (!line) memo.lines.set(u, (line = new Map()));
+  let s = line.get(station);
+  if (s === undefined) line.set(station, (s = solveStation(c, station, u, k)));
+  return s;
+}
+function solveStation(c, station, u, k) {
   const f = frame(c, station),
-    k = Math.tan(rad(c.skew));
-  const residual = s => {
-    const p = frame(c, s, u);
-    return (p.x - f.x) * (f.tx - k * f.nx) + (p.z - f.z) * (f.tz - k * f.nz);
-  };
+    residual = s => {
+      const p = frame(c, s, u);
+      return (p.x - f.x) * (f.tx - k * f.nx) + (p.z - f.z) * (f.tz - k * f.nz);
+    };
   let s = station + u * k;
   for (let j = 0; j < 6; j++) {
     const r = residual(s);
@@ -850,6 +867,7 @@ export function girderDepth(c, s, u = 0) {
   return (c.variableDepth ? haunchedDepth(c, s, u, typical) : typical) + gussetDepth(c, s, u);
 }
 function haunchedDepth(c, s, u, typical) {
+  c = c.$haunch ?? c;
   const bearingZone = 0.7; // Bearings are 0.5 m from supports; 0.3–0.7 m spans 400 mm above each pad.
   if (c.spans.length === 1) {
     const L = totalLength(c),

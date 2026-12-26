@@ -305,7 +305,8 @@ export function frontSlopeFit(c, end) {
 
 // Shared surfaces drive both the visible fill and scenery exclusion. Every radial
 // generator falls one metre for two metres of horizontal run, to actual terrain.
-export function approachSurfaces(c, extent = 0) {
+// 0.10.0: known = the surfaces of the same bridge for another extent: their corners do not depend on it.
+export function approachSurfaces(c, extent = 0, known = null) {
   const L = totalLength(c),
     half = c.width / 2 - 0.55,
     ground = terrainSampler(c),
@@ -347,6 +348,12 @@ export function approachSurfaces(c, extent = 0) {
     const corners = [],
       frontReach = frontSlopeFit(c, end).reach;
     for (const side of [-1, 1]) {
+      const same = known?.corners.find(p => p.end === end && p.side === side);
+      if (same) {
+        corners.push(same);
+        surfaces.corners.push(same);
+        continue;
+      }
       if (c.approachWalls === 'mse') {
         const corner = { end, side, station: end, ...apex(end, half * side), ring: [] };
         corners.push(corner);
@@ -1386,7 +1393,8 @@ export function addEnvironment(c, m, parent, fills) {
       meadowHot.share = Math.min(0.6, extra / (extent * 2 * halfZ * 0.25 + extra));
     }
     // The scatter (about 40 000 tufts) dominates a rebuild: reuse it while nothing that shapes the ground changes.
-    const meadowKey = meadowCacheKey(c, tier);
+    // 0.10.0: with parts (parts.mjs) the whole site is kept instead, and the key would tie it to every setting.
+    const meadowKey = c.$line ? {} : meadowCacheKey(c, tier);
     if (meadowCache.key !== meadowKey) meadowCache = { key: meadowKey, value: scatterMeadow({
       extent,
       halfZ,

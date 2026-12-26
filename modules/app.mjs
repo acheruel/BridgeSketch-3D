@@ -1206,9 +1206,26 @@ function update(raw, options = {}) {
 // site (crossings, terrain, vegetation): it is the main configuration, or one of the others while another bridge is
 // being edited. The other bridges are built first, without a site: their footprints keep the site's roads, trees and
 // grass off their decks and approaches, and they stand on the same ground.
-function buildPair(next) {
+// 0.10.0: parts of the bridges on screen, by role, used again by the next build when nothing they read has changed.
+let builtParts = new Map(),
+  partsMoved = false;
+function buildPair(next, fresh = false) {
   setTwinZone(null);
-  if (!next.twin) return buildBridge(next, materials, { dem: demOverlay });
+  const kept = fresh ? new Map() : builtParts,
+    built = new Map(),
+    // The bridges of a site share its ground, cuttings and clearings: any change of one is a change for the others.
+    others = role => (next.twin ? JSON.stringify([next.twin.others.map(o => (o.role === role ? { ...o, bridge: null } : o)), mainRole(next), role === mainRole(next) ? null : { ...next, twin: null }]) : ''),
+    options = role => ({ previous: kept.get(role), context: others(role) }),
+    keep = (role, model) => {
+      built.set(role, model.parts);
+      return model;
+    };
+  partsMoved = false;
+  if (!next.twin) {
+    const single = keep('A', buildBridge(next, materials, { dem: demOverlay, parts: options('A') }));
+    builtParts = built;
+    return single;
+  }
   const dm = mainDem(next),
     all = [
       { role: mainRole(next), c: next, p: null },
@@ -1234,7 +1251,9 @@ function buildPair(next) {
   try {
     for (const g of guests) {
       // 0.7.1: each bridge has its own traffic (variant = its letter)
-      g.model = buildBridge(g.c, materials, { site: false, lights: true, fills: true, dem: g.dem, variant: ROLES.indexOf(g.role) });
+      g.model = buildBridge(g.c, materials, { site: false, lights: true, fills: true, dem: g.dem, variant: ROLES.indexOf(g.role), parts: options(g.role) });
+      keep(g.role, g.model);
+      partsMoved ||= g.model.reused > 0;
       zones.push({ zones: roadFootprints(g.c), to: between(site, g) });
     }
     setTwinZone((x, z, margin = 0) =>
@@ -1243,13 +1262,14 @@ function buildPair(next) {
         return intersectsRoad(list, u, v, margin);
       }),
     );
-    site.model = buildBridge(site.c, materials, { dem: site.dem });
+    site.model = keep(site.role, buildBridge(site.c, materials, { dem: site.dem, parts: options(site.role) }));
   } catch (e) {
     for (const g of guests) if (g.model) disposeModel(g.model);
     setTwinZone(null);
     setActiveDem(dm);
     throw e;
   }
+  builtParts = built;
   setActiveDem(dm);
   const root = new T.Group();
   for (const b of all) {
@@ -1277,11 +1297,24 @@ function buildPair(next) {
     toSite: site === all[0] ? null : site.model.root.matrixWorld.clone().invert(),
   };
 }
-function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false, editKey = null, baseline = false } = {}) {
+function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false, editKey = null, baseline = false, heavy = false } = {}) {
   stopDriving();
   const next = validate(raw),
-    started = performance.now(),
-    replacement = buildPair(next);
+    started = performance.now();
+  let replacement;
+  try {
+    replacement = buildPair(next, heavy);
+  } catch (e) {
+    // Another bridge had already taken its parts from the model on screen: build that model again.
+    if (partsMoved && model) {
+      scene.remove(model.root);
+      disposeModel(model);
+      scene.add((model = buildPair(config, true)).root);
+      applyReveal();
+      needsRender = true;
+    }
+    throw e;
+  }
   if (model) {
     scene.remove(model.root);
     disposeModel(model);
@@ -1386,6 +1419,7 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     getStats: () => ({
       triangles,
       updateMs,
+      reusedParts: model.reused,
       frameMs,
       reflectionMs,
       geometries: renderer.info.memory.geometries,
