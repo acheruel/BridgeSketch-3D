@@ -7,11 +7,12 @@ import { beam, box, seeded, soffitAt, WING_THICKNESS, wingLine } from './section
 import { roadsideGuardrail } from './railings.mjs';
 import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { trafficKind } from './vehicles.mjs';
-import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds } from './grass.mjs';
+import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds, meadowLod, meadowTile } from './grass.mjs';
 import { buildMist } from './mist.mjs';
+import { horizonData } from './horizon.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
-import { RAIL_BED, slopedWings } from './geometry.mjs';
+import { buriedHalf, isBuried, RAIL_BED, slopedWings } from './geometry.mjs';
 import { buildBuildings, buildRoads, buildSkirt, buildTerrainGeometry, buildWater, demEarth, demFloor, demGround, demKey, demLinks, demSite, inBuilding, roadDistance, scatterForest } from './dem.mjs';
 
 // 0.6.8: imported terrain (DTM/DSM from QuickerAtlas) as a session overlay. Set by buildBridge from its `dem` option; while
@@ -25,6 +26,11 @@ export const getActiveDem = () => activeDem;
 let twinZone = null;
 export const setTwinZone = f => {
   twinZone = f ?? null;
+};
+// 0.10.0: the other bridges of the site ([{ c, to }], frames as above): their roads carry on into the backdrop.
+let twinRoads = [];
+export const setTwinRoads = list => {
+  twinRoads = list ?? [];
 };
 // 0.7.0: twin bridges without an imported terrain. The bridge that does not own the site stands on the ground of the one
 // that does: its sampler is the owner's, read through the transform between the two frames.
@@ -207,7 +213,7 @@ export function terrainSampler(c) {
   // banks), down to the natural valley floor. Nothing rises above the road or into the structure.
   const L = totalLength(c),
     deepest = c.material === 'slab' ? (c.variableDepth ? c.pierDepth : c.slabDepth) : c.variableDepth ? c.pierDepth : c.depth,
-    seatDrop = c.asphalt + c.deck + c.haunch + deepest + 0.45;
+    seatDrop = (isBuried(c) ? c.fillDepth : c.asphalt + c.deck + c.haunch) + deepest + 0.45;
   // Smooth 1D value noise (0–1) for irregular banks and valley walls.
   const hash = n => {
       const v = Math.sin(n * 127.1 + c.seed * 3.7) * 43758.5453;
@@ -305,7 +311,8 @@ export function frontSlopeFit(c, end) {
 
 // Shared surfaces drive both the visible fill and scenery exclusion. Every radial
 // generator falls one metre for two metres of horizontal run, to actual terrain.
-export function approachSurfaces(c, extent = 0) {
+// 0.10.0: known = the surfaces of the same bridge for another extent: their corners do not depend on it.
+export function approachSurfaces(c, extent = 0, known = null) {
   const L = totalLength(c),
     half = c.width / 2 - 0.55,
     ground = terrainSampler(c),
@@ -347,6 +354,12 @@ export function approachSurfaces(c, extent = 0) {
     const corners = [],
       frontReach = frontSlopeFit(c, end).reach;
     for (const side of [-1, 1]) {
+      const same = known?.corners.find(p => p.end === end && p.side === side);
+      if (same) {
+        corners.push(same);
+        surfaces.corners.push(same);
+        continue;
+      }
       if (c.approachWalls === 'mse') {
         const corner = { end, side, station: end, ...apex(end, half * side), ring: [] };
         corners.push(corner);
@@ -483,15 +496,30 @@ export function approachSurfaces(c, extent = 0) {
       }
     }
   }
+  // 0.10.0: over a buried frame, the shoulders and the side slopes of the road run on up to its headwalls.
+  if (isBuried(c)) {
+    // They start behind the wingwalls, back to the square end of the approach slopes (skewed supports).
+    const w = buriedHalf(c) - 0.3,
+      back = (w - half) * Math.abs(Math.tan((c.skew * Math.PI) / 180)),
+      n = Math.max(1, Math.ceil(L + 2 * back)),
+      at = (k, side, out) => {
+        const u = side * (half + out * (w - half)),
+          s = supportStation(c, -back + ((L + 2 * back) * k) / n, u),
+          f = frame(c, s, u);
+        return [f.x, profile(c, s) - 0.17 + crossAt(c, side * half) - (out * (w - half)) / 2, f.z];
+      };
+    for (const side of [-1, 1])
+      for (let k = 0; k < n; k++) surfaces.push(Object.assign([at(k, side, 0), at(k + 1, side, 0), at(k + 1, side, 1), at(k, side, 1)], { finish: 'grass' }));
+  }
   return surfaces;
 }
 
 export function roadFootprints(c, fills = approachSurfaces(c), includeBridge = true) {
   const L = totalLength(c),
-    polygons = [],
-    half = c.width / 2;
+    polygons = [];
   for (const [a, b] of includeBridge ? [...fills.ranges, [0, L]] : fills.ranges) {
-    const n = Math.ceil(b - a);
+    const n = Math.ceil(b - a),
+      half = isBuried(c) && a === 0 && b === L ? buriedHalf(c) : c.width / 2;
     for (let i = 0; i < n; i++) {
       const s = a + ((b - a) * i) / n,
         t = a + ((b - a) * (i + 1)) / n;
@@ -665,9 +693,9 @@ function addPrism(parent, mat, o, halfLength, section) {
 // Settings that never move the ground, fills, supports or roads; any other change rescatters the meadow.
 const cosmeticKeys = new Set([
   'version', 'name', 'steelColor', 'fasciaColor', 'barrierType', 'leftRailing', 'rightRailing', 'sidewalkRailing',
-  'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity',
+  'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity', 'truckShare',
   'waterStyle', 'skyMode', 'renderQuality', 'fog', 'weather', 'background', 'timeOfDay', 'timeFlow', 'trainStyle',
-  'centreLine', 'concreteFinish', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
+  'options', 'phases', 'centreLine', 'concreteFinish', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
   // Pier details: the meadow clearance around supports depends only on the support lines.
   'pierType', 'columns', 'columnShape', 'columnDiameter', 'columnThickness', 'columnSpread', 'bentWidth',
   'bentThickness', 'bentEndThickness', 'bentTaperStart', 'hammerheadWidth', 'hammerheadThickness', 'wallThickness',
@@ -678,7 +706,7 @@ let meadowCache = { key: null, value: null };
 const meadowCacheKey = (c, tier) =>
   tier + (activeDem ? demKey(activeDem) : '') + JSON.stringify(Object.entries(c).filter(([k]) => !cosmeticKeys.has(k)));
 
-function instancedTiles(parent, geometry, material, items, tile, transform, colour) {
+function instancedTiles(parent, geometry, material, items, tile, transform, colour, prepare) {
   const tiles = new Map(),
     meshes = [],
     dummy = new T.Object3D();
@@ -688,7 +716,7 @@ function instancedTiles(parent, geometry, material, items, tile, transform, colo
     tiles.get(key).push(item);
   }
   for (const group of tiles.values()) {
-    const mesh = new T.InstancedMesh(geometry, material, group.length);
+    const mesh = new T.InstancedMesh(prepare ? prepare(group) : geometry, material, group.length);
     group.forEach((item, i) => {
       transform(dummy, item);
       dummy.updateMatrix();
@@ -720,6 +748,8 @@ function importedTerrain(c, m, parent, dem, ground, footprints, earthwork) {
   terrain.receiveShadow = true;
   terrain.userData.noBatch = true;
   parent.add(terrain);
+  // 0.10.0: the country around an imported site (horizon.mjs): it starts from the levels along the edge.
+  terrain.userData.horizon = horizonData(c, { corners: built.corners, ground, surround: true });
   const base = built.minY - 2,
     centre = built.corners.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
   m.soil.userData.snow.value = c.terrainMode === 'snow' ? 1 : 0;
@@ -857,7 +887,11 @@ export function addEnvironment(c, m, parent, fills) {
     season = c.terrainMode === 'snow' ? 'snow' : c.terrainMode === 'fall' ? 'fall' : 'summer',
     riverReach = Math.hypot(extent / 2, halfZ) + 8,
     riverSteps = Math.ceil(riverReach);
-  addFills(m, parent, fills, ground);
+  // 0.10.0: in a group of their own, hidden when another option or the phases of the works are shown (scene.mjs)
+  const ownFills = new T.Group();
+  ownFills.name = 'Approach fills';
+  parent.add(ownFills);
+  addFills(m, ownFills, fills, ground);
   // 0.6.8: on imported terrain the DTM and its zones replace the crossings, the river and the procedural scenery.
   if (!D)
     c.spans.forEach((s, i) => {
@@ -1386,7 +1420,8 @@ export function addEnvironment(c, m, parent, fills) {
       meadowHot.share = Math.min(0.6, extra / (extent * 2 * halfZ * 0.25 + extra));
     }
     // The scatter (about 40 000 tufts) dominates a rebuild: reuse it while nothing that shapes the ground changes.
-    const meadowKey = meadowCacheKey(c, tier);
+    // 0.10.0: with parts (parts.mjs) the whole site is kept instead, and the key would tie it to every setting.
+    const meadowKey = c.$line ? {} : meadowCacheKey(c, tier);
     if (meadowCache.key !== meadowKey) meadowCache = { key: meadowKey, value: scatterMeadow({
       extent,
       halfZ,
@@ -1420,6 +1455,7 @@ export function addEnvironment(c, m, parent, fills) {
       straw = new T.Color('#d9a95a'),
       rust = new T.Color('#b9713c');
     // Meadow tufts in square tiles, so the renderer can frustum-cull what is off screen; one set per species.
+    const thinned = [];
     for (const kind of grassKinds) {
       const items = meadow.items.filter(g => g.kind === kind);
       if (!items.length) continue;
@@ -1433,13 +1469,20 @@ export function addEnvironment(c, m, parent, fills) {
         if (c.environment === 'urban') green.lerp(lawn, 0.35);
         if (season === 'fall') green.lerp(g.dry > 0.55 || kind === 'dry' ? rust : straw, 0.5 + 0.3 * g.dry);
         return green;
-      });
+      }, meadowTile(kind));
+      thinned.push(...blades);
       for (const grass of blades) {
         grass.name = 'Meadow blades';
         grass.userData.kind = kind;
         grass.castShadow = false;
       }
     }
+    const lod = meadowLod(thinned),
+      before = parent.userData.treeLod;
+    parent.userData.treeLod = (camera, force) => {
+      lod(camera, force);
+      return before ? before(camera, force) : false;
+    };
     const palette = ['#f4f1e6', '#f2cf55', '#b9a3dd', '#e98f7c'].map(color => new T.Color(color));
     const flowers =
       c.environment === 'urban' || season === 'fall'
@@ -1483,6 +1526,17 @@ export function addEnvironment(c, m, parent, fills) {
   if (c.mist === 'valley' || c.mist === 'water') {
     const mist = buildMist(c, terrainHeight, { x0: -extent / 2, x1: extent / 2, z0: -halfZ, z1: halfZ }, waters);
     if (mist) parent.add(mist);
+  }
+  // 0.10.0: the country around the site, drawn by the app as a backdrop (horizon.mjs).
+  if (!D) {
+    const x = extent / 2;
+    parent.userData.horizon = horizonData(c, {
+      corners: [[-x, -halfZ], [x, -halfZ], [x, halfZ], [-x, halfZ]],
+      ground: terrainHeight,
+      crossings: obstacles.filter(o => ['road', 'rail', 'water'].includes(o.type)),
+      bridges: [{ c }, ...twinRoads],
+      wiggle: riverWiggle,
+    });
   }
   return waters;
 }

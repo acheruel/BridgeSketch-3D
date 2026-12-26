@@ -5,12 +5,14 @@
 // what BridgeSketch 3D knows is written: spans, continuity, girder section, slab and wearing-surface loads, and the
 // inputs of the simplified method (truck load fraction: girder count and spacing, overhang, carriageway, skew).
 import { roadLayout, spacing } from './geometry.mjs';
+import { tbeamWeb } from './sections.mjs';
 
 export const QB_URL = 'https://acheruel.github.io/QuickerBridge/';
 // Schema of QuickerBridge 1.0 / 1.01 (projects.py). Newer versions migrate older schemas when they open them.
 export const QB_SCHEMA = 17;
 const MAX_SPANS = 7,
   NEBT = [1000, 1200, 1400, 1600, 1800],
+  TIMBER = 6, // kN/m³, treated softwood
   CONCRETE = 24, // kN/m³, reinforced concrete slab
   ASPHALT = 23.5, // kN/m³, wearing surface
   clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
@@ -19,11 +21,14 @@ const MAX_SPANS = 7,
 // Returns { project, notes }: the project object and plain sentences on what was assumed or left out.
 export function toQuickerBridge(c, now = new Date()) {
   if (c.spans.length > MAX_SPANS) throw Error(`QuickerBridge analyses up to ${MAX_SPANS} spans; this bridge has ${c.spans.length}.`);
+  // 0.10.0: these systems have no girder line that a beam analysis could represent.
+  if (c.structureSystem === 'cable') throw Error('QuickerBridge analyses girder lines: a cable-stayed bridge cannot be transferred.');
+  if (c.structureSystem === 'buried') throw Error('QuickerBridge analyses girder lines: a frame under fill cannot be transferred.');
   const notes = [],
     n = c.spans.length,
     truss = c.structureSystem === 'truss',
     material = truss ? 'truss' : c.material,
-    girderBridge = material === 'steel' || material === 'concrete',
+    girderBridge = material === 'steel' || material === 'concrete' || material === 'tbeam',
     S = c.girders > 1 ? spacing(c) : c.width,
     // Width carried by the analysed line: one interior girder, one box, the whole deck of a box or truss, or a 1 m strip
     // of a solid slab (the slab truck load fraction of QuickerBridge is per metre of width).
@@ -40,9 +45,9 @@ export function toQuickerBridge(c, now = new Date()) {
   let nonprismatic = false;
   if (material === 'steel') {
     // Plate girder of BridgeSketch 3D: 500 x 50 mm flanges, 14 mm web.
-    const plate = depth => ({ kind: 'girder', depth: round(depth * 1000, 0), top_width: 500, top_thickness: 50, web_thickness: 14, bottom_width: 500, bottom_thickness: 50, composite: { ...slab } });
+    const plate = depth => ({ kind: 'girder', depth: round(depth * 1000, 0), top_width: 500, top_thickness: 50, web_thickness: 14, bottom_width: 500, bottom_thickness: 50, ...(c.deckType === 'timber' ? {} : { composite: { ...slab } }) });
     sections.push({ name: 'S1', ...plate(c.depth) });
-    notes.push('Steel plate girder: 500 × 50 mm flanges and a 14 mm web (the concept section of BridgeSketch 3D), with the slab as a composite section. The analysis starts on the girder alone; choose the composite inertia in QuickerBridge.');
+    notes.push(c.deckType === 'timber' ? 'Steel plate girder: 500 × 50 mm flanges and a 14 mm web (the concept section of BridgeSketch 3D), without composite action (timber deck).' : 'Steel plate girder: 500 × 50 mm flanges and a 14 mm web (the concept section of BridgeSketch 3D), with the slab as a composite section. The analysis starts on the girder alone; choose the composite inertia in QuickerBridge.');
     if (c.variableDepth && c.pierDepth > c.depth && n > 1) {
       // Deeper section over the piers, reached by parabolic depth haunches (same layout as the QuickerBridge default).
       sections.push({ name: 'S2', ...plate(c.pierDepth) });
@@ -58,6 +63,17 @@ export function toQuickerBridge(c, now = new Date()) {
     const depth = NEBT.reduce((a, b) => (Math.abs(b - c.depth * 1000) < Math.abs(a - c.depth * 1000) ? b : a));
     sections.push({ name: `NEBT ${depth}`, kind: 'nebt', nebt: `NEBT${depth}`, composite: { ...slab } });
     if (c.variableDepth) notes.push('Variable depth is not transferred: QuickerBridge NEBT girders are prismatic.');
+  } else if (material === 'tbeam') {
+    // 0.10.0: T-section of one beam and its slab: gross inertia about its centroid.
+    const web = tbeamWeb(c.depth),
+      parts = [
+        { a: S * c.deck, y: c.deck / 2, i: (S * c.deck ** 3) / 12 },
+        { a: web * c.depth, y: c.deck + c.depth / 2, i: (web * c.depth ** 3) / 12 },
+      ],
+      area = parts.reduce((n, p) => n + p.a, 0),
+      y = parts.reduce((n, p) => n + p.a * p.y, 0) / area;
+    sections.push({ name: 'T-beam', kind: 'ei', stiffness_input: 'concrete', I_direct: round(parts.reduce((n, p) => n + p.i + p.a * (p.y - y) ** 2, 0), 6), fc: 35, unit_weight: CONCRETE });
+    notes.push(`Cast-in-place T-beam: gross uncracked inertia of a ${round(web * 1000, 0)} × ${round(c.depth * 1000, 0)} mm web under a ${round(S)} m wide slab.`);
   } else if (material === 'slab') {
     sections.push({ name: 'Slab strip 1 m', kind: 'ei', stiffness_input: 'concrete', I_direct: round(clamp(c.slabDepth ** 3 / 12, 1e-6, 1e6), 6), fc: 35, unit_weight: CONCRETE });
     notes.push(`Solid slab: a 1 m wide strip, I = h³ / 12 with h = ${c.slabDepth} m (typical depth, voids ignored), loads per metre of width; the slab truck load fraction (per metre) is on.`);
@@ -67,9 +83,11 @@ export function toQuickerBridge(c, now = new Date()) {
   }
   // Permanent loads that follow from the geometry alone, on the tributary width of the analysed line.
   const dead = [];
-  if (material === 'slab') dead.push({ name: `Slab ${round(c.slabDepth * 1000, 0)} mm`, w: round(CONCRETE * c.slabDepth), stage: 'steel' });
+  if (c.deckType === 'timber') dead.push({ name: 'Timber deck 200 mm', w: round(TIMBER * 0.2 * tributary), stage: 'steel' });
+  else if (material === 'slab') dead.push({ name: `Slab ${round(c.slabDepth * 1000, 0)} mm`, w: round(CONCRETE * c.slabDepth), stage: 'steel' });
   else if (!['psbox', 'box', 'truss'].includes(material)) dead.push({ name: `Concrete slab ${round(c.deck * 1000, 0)} mm`, w: round(CONCRETE * c.deck * tributary), stage: 'steel' });
-  dead.push({ name: `Wearing surface ${round(c.asphalt * 1000, 0)} mm`, w: round(ASPHALT * c.asphalt * tributary), stage: '3n' });
+  if (material === 'tbeam') dead.push({ name: 'T-beam web', w: round(CONCRETE * tbeamWeb(c.depth) * c.depth), stage: 'steel' });
+  if (c.deckType !== 'timber') dead.push({ name: `Wearing surface ${round(c.asphalt * 1000, 0)} mm`, w: round(ASPHALT * c.asphalt * tributary), stage: '3n' });
   notes.push(
     `Permanent loads: ${['psbox', 'box', 'truss'].includes(material) ? `wearing surface only (add the ${material === 'truss' ? 'truss and deck' : 'box and slab'} self-weight)` : 'slab and wearing surface'} on a ${round(tributary)} m width (${CONCRETE} and ${ASPHALT} kN/m³). Barriers, sidewalks and utilities are not included: add them in QuickerBridge.` +
       (girderBridge ? ' The girder self-weight is added by QuickerBridge.' : ''),

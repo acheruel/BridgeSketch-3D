@@ -1,5 +1,6 @@
-import { edgeWidth } from './deck-profiles.mjs';
+import { concreteTypes, edgeWidth } from './deck-profiles.mjs';
 import { cleanTwin } from './twin.mjs';
+import { cleanOptions, cleanPhases, linkConfig } from './options.mjs';
 
 export const defaults = {
   version: 1,
@@ -49,6 +50,8 @@ export const defaults = {
   // 0.9.1: traffic speed on the right-hand lane (km/h; +5 km/h per lane to its left) and density (vehicles per km and lane).
   trafficSpeed: 50,
   trafficDensity: 15,
+  // 0.10.0: share of trucks and road trains in the traffic (%); 31 = the mix of the earlier versions.
+  truckShare: 31,
   waterStyle: 'glossy',
   skyMode: 'clouds',
   // 0.6.7: Medium (balanced) by default for every example; the atmospheric haze option is gone.
@@ -110,6 +113,9 @@ export const defaults = {
   seed: 17,
   // 0.6.9: bridge B on the same imported site (see twin.mjs); null = one bridge.
   twin: null,
+  // 0.10.0: other options of the project, and construction in phases of this bridge (see options.mjs); null = none.
+  options: null,
+  phases: null,
   trainStyle: 'mixed',
   medianType: 'none',
   medianWidth: 1.2,
@@ -132,6 +138,17 @@ export const defaults = {
   archSpan: -1,
   archRise: 0.18,
   psboxCount: 1,
+  // 0.10.0: deck of a steel bridge: concrete slab, or timber planks (acier-bois).
+  deckType: 'concrete',
+  // 0.10.0: buried frame (structureSystem 'buried', portique sous remblai): fill between the road surface and the slab.
+  fillDepth: 1.5,
+  // 0.10.0: cable-stayed bridge (structureSystem 'cable'): two edge planes or one central plane, stay pattern, pylon shape
+  // (edge planes only), spacing of the stays on the deck and pylon height above the deck over the main span.
+  cablePlanes: 'edges',
+  cablePattern: 'semifan',
+  pylonShape: 'portal',
+  cableSpacing: 10,
+  pylonRatio: 0.24,
   // 0.6.0: deck crossfall — crown (2 % each way from the crown line) or a uniform 2 / 3 / 4 % slope falling to
   // the left or right; crownOffset moves the crown (profile grade) line across the deck, 0 = deck centreline.
   crossfall: 'crown',
@@ -157,6 +174,12 @@ export const defaults = {
   spans: [25, 25, 25].map(length => ({ length, obstacle: 'water', width: 22, elevation: 0, angle: 90 })),
 };
 export const depths = [1, 1.2, 1.4, 1.6, 1.8];
+// 0.10.0: shortest and longest span (m).
+export const SPAN_MIN = 3,
+  SPAN_MAX = 150,
+  CABLE_SPAN_MAX = 500;
+export const longestSpan = c => (c.structureSystem === 'cable' ? CABLE_SPAN_MAX : SPAN_MAX);
+export const highestDeck = c => (c.structureSystem === 'cable' ? 80 : 30);
 // Steel truss footbridges (0.6.6): the deck rests on 400 mm floor beams that frame into the bottom chords (structure
 // depth 500 mm below the haunch line).
 // 0.6.8: the trusses stand OUTSIDE the deck. c.width is the deck from curb to curb, exactly the width of the approach
@@ -165,6 +188,29 @@ export const depths = [1, 1.2, 1.4, 1.6, 1.8];
 export const TRUSS_GAP = 0.02;
 export const TRUSS_DEPTH = 0.5;
 export const isTruss = c => c.structureSystem === 'truss';
+// 0.10.0: new systems and decks.
+export const isBuried = c => c.structureSystem === 'buried';
+export const isFrame = c => c.structureSystem === 'frame' || isBuried(c);
+export const isCable = c => c.structureSystem === 'cable';
+export const isTimber = c => c.deckType === 'timber';
+// Buried frame: the 2H:1V side slopes of the road run on over the slab and stop at a headwall 0.4 m above it, at its edge.
+export const HEADWALL = 0.4;
+export const CENTRAL_MEDIAN = 3; // median that the pylon of a central stay plane goes through (m)
+export const buriedHalf = c => c.width / 2 - 0.55 + 2 * Math.max(0, c.fillDepth - 0.17 - HEADWALL) + 0.3;
+// Cable-stayed bridge: one pylon between two spans, two at the ends of the longest inner span otherwise.
+export function pylonSupports(c) {
+  if (!isCable(c)) return [];
+  if (c.spans.length < 3) return [1];
+  let main = 1;
+  for (let i = 2; i < c.spans.length - 1; i++) if (c.spans[i].length > c.spans[main].length) main = i;
+  return [main, main + 1];
+}
+// Height of the pylon above the deck: a single pylon is sized like one half of a bridge twice its longer span.
+export function pylonHeight(c) {
+  const at = pylonSupports(c),
+    main = at.length > 1 ? c.spans[at[0]].length : 1.8 * Math.max(c.spans[0].length, c.spans[1]?.length ?? 0);
+  return Math.max(8, c.pylonRatio * main);
+}
 // 0.9.0: wingwalls flared 60° or more stand near the abutment plane, with a top sloping 2H:1V like the fill.
 export const slopedWings = c => c.abutmentType === 'wing' && c.wingAngle >= 60 && c.approachWalls !== 'mse';
 export const trussChord = c => (c.trussHeight > 2.6 ? 0.36 : 0.3);
@@ -211,7 +257,7 @@ export function bearingPositions(c) {
 // Supports without bearings: every support of a rigid frame, the leg joints of a strutted frame.
 export function monolithicSupport(c, j) {
   const last = c.spans.length;
-  if (c.structureSystem === 'frame') return true;
+  if (isFrame(c)) return true;
   return c.structureSystem === 'strutted' && (j === 1 || j === last - 1) && j > 0 && j < last;
 }
 // Arch span: the chosen span, or the longest one.
@@ -365,6 +411,7 @@ const rad = d => (d * Math.PI) / 180;
 // Vertical offset of the deck surface at u (m across) relative to the profile grade line: crown with 2 % on
 // each side of the crown line, or a uniform crossfall. Everything built on the deck follows it.
 export function crossAt(c, u) {
+  c = c.$cross ?? c;
   const d = u - (c.crownOffset ?? 0);
   if (c.crossfall === 'crown') return -0.02 * Math.abs(d);
   if (c.crossfall === 'right') return (-(c.crossSlope ?? 2) / 100) * d;
@@ -483,6 +530,7 @@ export function validate(raw) {
     medianTreeSpacing: [0, 30],
     trafficSpeed: [10, 120],
     trafficDensity: [0, 40],
+    truckShare: [0, 100],
     laneCount: [0, 8],
     sidewalkWidth: [0.5, 6],
     boxTopWidth: [0.8, 15],
@@ -492,12 +540,15 @@ export function validate(raw) {
     timeOfDay: [0, 24],
     skew: [-45, 45],
     radius: [30, 5000],
-    elevation: [3, 30],
+    elevation: [1.5, highestDeck(c)], // 0.10.0: from 1.5 m (small bridges)
     rise: [0, 3],
     grade: [-6, 6],
     approach: [5, 200],
     seed: [0, 99999],
     frameSpacing: [2, 25],
+    fillDepth: [0.3, 12],
+    cableSpacing: [4, 25],
+    pylonRatio: [0.12, 0.5],
   };
   Object.assign(limits, {
     laneWidth: [cycling ? 1.5 : 2.5, 4.5],
@@ -520,8 +571,8 @@ export function validate(raw) {
   )
     throw Error('Invalid abutment slope finish.');
   if (
-    !['201', '301', '311', '311A', '210A', '210C', '20C', 'SDC'].includes(c.leftRailing) ||
-    !['201', '301', '311', '311A', '210A', '210C', '20C', 'SDC'].includes(c.rightRailing) ||
+    !['201', '301', '311', '311A', '210A', '210C', '20C', 'SDC', 'timber'].includes(c.leftRailing) ||
+    !['201', '301', '311', '311A', '210A', '210C', '20C', 'SDC', 'timber'].includes(c.rightRailing) ||
     !['none', '301', '210A', '210C', '20C'].includes(c.sidewalkRailing)
   )
     throw Error('Invalid railing selection.');
@@ -547,7 +598,7 @@ export function validate(raw) {
   if (
     typeof c.continuous !== 'boolean' ||
     !(Object.hasOwn(steelFinishes, c.steelColor) || /^#[0-9A-F]{6}$/.test(c.steelColor)) ||
-    !['concrete', 'steel', 'box', 'slab', 'psbox'].includes(c.material) ||
+    !['concrete', 'tbeam', 'steel', 'box', 'slab', 'psbox'].includes(c.material) ||
     !['concrete', 'steel'].includes(c.barrierType) ||
     !['return', 'wing'].includes(c.abutmentType) ||
     !['none', 'left', 'right', 'both'].includes(c.sidewalkSide) ||
@@ -564,7 +615,7 @@ export function validate(raw) {
     c.columns > 6
   )
     throw Error('Invalid material, barrier, wall, sidewalk or pier configuration.');
-  if (!['girder', 'frame', 'strutted', 'arch', 'truss'].includes(c.structureSystem)) throw Error('Select a structural system.');
+  if (!['girder', 'frame', 'buried', 'strutted', 'arch', 'truss', 'cable'].includes(c.structureSystem)) throw Error('Select a structural system.');
   if (c.structureSystem === 'truss') {
     if (c.trafficMode !== 'cyclists')
       throw Error('Steel trusses are offered for footbridges: set the deck traffic to cyclists and pedestrians.');
@@ -605,6 +656,57 @@ export function validate(raw) {
   if (c.structureSystem === 'frame' || c.structureSystem === 'strutted') {
     if (!isConcreteDeck(c)) c.material = 'psbox';
     c.continuous = true;
+  }
+  // 0.10.0: buried frame: a solid slab under the fill, walls on every support, wingwalls in line with the end walls.
+  if (isBuried(c)) {
+    Object.assign(c, {
+      material: 'slab',
+      continuous: true,
+      variableDepth: false,
+      abutmentType: 'wing',
+      wingAngle: 90,
+      approachWalls: 'none',
+      frontSlope: false,
+      sidewalkSide: 'none',
+      sidewalkRailing: 'none',
+      medianType: 'none',
+      pierType: 'wall',
+      gussetShape: ['none', 'straight', 'parabolic'].includes(c.gussetShape) ? c.gussetShape : 'none',
+    });
+    if (c.approachBarrier === 'extend') c.approachBarrier = c.trafficMode === 'cyclists' ? 'none' : 'guardrail';
+    if (c.lighting === 'handrail') c.lighting = 'none';
+  }
+  if (
+    !['edges', 'central'].includes(c.cablePlanes) ||
+    !['semifan', 'fan', 'harp'].includes(c.cablePattern) ||
+    !['portal', 'a'].includes(c.pylonShape)
+  )
+    throw Error('Cable-stayed bridge: select the stay planes, the stay pattern and the pylon shape.');
+  if (isCable(c)) {
+    if (!Array.isArray(c.spans) || c.spans.length < 2) throw Error('A cable-stayed bridge needs at least two spans.');
+    if (c.curved) throw Error('A cable-stayed bridge is straight: turn off the horizontal curve.');
+    c.continuous = true;
+    c.variableDepth = false;
+    if (c.material === 'concrete' || c.material === 'tbeam') c.material = 'steel';
+    if (c.trafficMode === 'cyclists') c.cablePlanes = 'edges';
+    if (c.cablePlanes === 'central') {
+      // One plane in the axis: a box resists torsion, and the pylon goes through the median.
+      if (!['box', 'psbox'].includes(c.material)) {
+        c.material = 'psbox';
+        c.depth = Math.max(c.depth, 2.4);
+      }
+      if (c.medianType === 'none' || c.medianType === 'barrier') c.medianType = 'sidewalk';
+      c.medianWidth = Math.max(c.medianWidth, CENTRAL_MEDIAN);
+    }
+  }
+  // 0.10.0: timber decks go with steel girders and trusses. Planks are flat from edge to edge, with a timber or steel
+  // railing on a timber curb, and no concrete sidewalk or median.
+  if (!['concrete', 'timber'].includes(c.deckType)) throw Error('Select a concrete or a timber deck.');
+  if (isTimber(c) && (c.material !== 'steel' || isCable(c))) c.deckType = 'concrete';
+  if (isTimber(c)) {
+    if (c.crossfall === 'crown') c.crossfall = 'flat';
+    c.sidewalkSide = c.sidewalkRailing = c.medianType = 'none';
+    for (const k of ['leftRailing', 'rightRailing']) if (concreteTypes.includes(c[k])) c[k] = 'timber';
   }
   if (c.structureSystem === 'strutted' && c.spans.length < 3)
     throw Error('A strutted frame needs at least three spans: side span, main span between the legs, side span.');
@@ -664,8 +766,8 @@ export function validate(raw) {
     if (!s || typeof s !== 'object') throw Error(`Span ${i + 1} is invalid.`);
     const v = { length: s.length, obstacle: s.obstacle, width: s.width, elevation: s.elevation, angle: s.angle };
     for (const [k, [lo, hi]] of Object.entries({
-      length: [10, 150],
-      width: [3, 60],
+      length: [SPAN_MIN, longestSpan(c)],
+      width: [2, isCable(c) ? CABLE_SPAN_MAX : 60], // 0.10.0: a wide river under a cable-stayed span
       elevation: [-5, 15],
       angle: [35, 145],
     }))
@@ -688,7 +790,7 @@ export function validate(raw) {
   if (
     !isConcreteDeck(c) &&
     c.girders > 1 &&
-    spacing(c) < (c.material === 'concrete' ? 1.3 : c.material === 'box' ? c.boxTopWidth + 0.2 : 0.65)
+    spacing(c) < (c.material === 'concrete' ? 1.3 : c.material === 'tbeam' ? 1 : c.material === 'box' ? c.boxTopWidth + 0.2 : 0.65)
   )
     throw Error('Girders overlap: increase deck width, reduce overhang or use fewer girders.');
   if (!Object.hasOwn(raw, 'laneCount'))
@@ -727,7 +829,7 @@ export function validate(raw) {
       throw Error('Adjacent water spans must have the same river direction.');
   for (let i = 0; i < c.spans.length; i++) {
     const s = c.spans[i];
-    if ((s.obstacle === 'road' || s.obstacle === 'rail') && s.width / Math.sin(rad(s.angle)) > s.length - 3)
+    if ((s.obstacle === 'road' || s.obstacle === 'rail') && s.width / Math.sin(rad(s.angle)) > s.length - Math.min(3, 0.3 * s.length))
       throw Error(`Span ${i + 1}: the crossing is too wide for this span and angle.`);
   }
   for (let i = 0; i < c.spans.length; i++)
@@ -736,7 +838,9 @@ export function validate(raw) {
   // Limit end slopes for a readable concept model, without suggesting design compliance.
   if (c.profile === 'crest' && (4 * c.rise) / totalLength(c) > 0.12)
     throw Error('Reduce crest rise for this bridge length.');
+  c.phases = cleanPhases(c.phases);
   c.twin = cleanTwin(c.twin, c);
+  c.options = cleanOptions(c.options, c);
   return c;
 }
 // 0.9.1: a horizontal curve runs over the whole road, bridge and approaches (the approaches used to leave on tangents).
@@ -748,6 +852,7 @@ export const arcHalf = c => {
   return Math.max(L / 2, Math.min(L / 2 + c.approach + 18, ARC_TURN * c.radius));
 };
 export function frame(c, s, u = 0) {
+  c = c.$line ?? c; // 0.10.0: see parts.mjs
   const L = totalLength(c);
   if (c.curved && Math.abs(s - L / 2) > arcHalf(c)) {
     const end = L / 2 + Math.sign(s - L / 2) * arcHalf(c),
@@ -800,6 +905,7 @@ function makeInverse(c) {
   };
 }
 export function profile(c, s) {
+  c = c.$profile ?? c;
   const L = totalLength(c);
   if (c.profile === 'constant') return c.elevation + (s * c.grade) / 100;
   // Tangent extensions keep the short approaches continuous at both ends.
@@ -807,14 +913,28 @@ export function profile(c, s) {
   if (s > L) return c.elevation - (4 * c.rise * (s - L)) / L;
   return c.elevation + (4 * c.rise * s * (L - s)) / (L * L);
 }
+// 0.10.0: the solutions are kept per configuration: every vertex of a girder asks again for the same few support lines.
+const solved = new WeakMap();
 export function supportStation(c, station, u) {
-  if (!c.curved) return station + u * Math.tan(rad(c.skew));
+  c = c.$line ?? c;
+  const k = Math.tan(rad(c.skew));
+  if (!c.curved) return station + u * k;
+  const L = totalLength(c);
+  let memo = solved.get(c);
+  if (!memo || memo.L !== L || memo.R !== c.radius || memo.D !== c.direction || memo.A !== c.approach || memo.S !== c.skew)
+    solved.set(c, (memo = { L, R: c.radius, D: c.direction, A: c.approach, S: c.skew, lines: new Map() }));
+  let line = memo.lines.get(u);
+  if (!line) memo.lines.set(u, (line = new Map()));
+  let s = line.get(station);
+  if (s === undefined) line.set(station, (s = solveStation(c, station, u, k)));
+  return s;
+}
+function solveStation(c, station, u, k) {
   const f = frame(c, station),
-    k = Math.tan(rad(c.skew));
-  const residual = s => {
-    const p = frame(c, s, u);
-    return (p.x - f.x) * (f.tx - k * f.nx) + (p.z - f.z) * (f.tz - k * f.nz);
-  };
+    residual = s => {
+      const p = frame(c, s, u);
+      return (p.x - f.x) * (f.tx - k * f.nx) + (p.z - f.z) * (f.tz - k * f.nz);
+    };
   let s = station + u * k;
   for (let j = 0; j < 6; j++) {
     const r = residual(s);
@@ -825,7 +945,9 @@ export function supportStation(c, station, u) {
   return s;
 }
 export function girderTop(c, i, s, u = 0) {
+  if (isBuried(c)) return profile(c, s) - c.fillDepth;
   if (isConcreteDeck(c)) return profile(c, s) - c.asphalt;
+  if (c.material === 'tbeam') return profile(c, s) - c.asphalt - c.deck; // cast with the slab: no haunch
   // The conceptual beams follow the longitudinal profile. Level NEBT / I-girder flanges need a small
   // crossfall allowance so every point of the concrete haunch remains between 20 and 120 mm.
   const halfFlange = c.material === 'concrete' ? 0.6 : c.material === 'steel' ? 0.25 : 0,
@@ -841,7 +963,7 @@ export function clearance(c, i) {
   const depth = (c.variableDepth ? c.pierDepth : c.material === 'slab' ? c.slabDepth : c.depth) + (hasGussets(c) ? c.gussetHeight : 0);
   // Railways: clearance above the 0.5 m ballast bed (sleeper level), not the surrounding ground.
   const obstacleTop = c.spans[i].elevation + (c.spans[i].obstacle === 'rail' ? RAIL_BED : 0);
-  return Math.min(...edgeStations.map(s => girderTop(c, i, s))) + lowestCross(c) - depth - 0.2 - obstacleTop;
+  return Math.min(...edgeStations.map(s => girderTop(c, i, s))) + (isBuried(c) ? 0 : lowestCross(c)) - depth - 0.2 - obstacleTop;
 }
 // Smooth bottom-flange haunches, measured from each girder's skewed pier intersection. 0.9.0: a rigid frame also
 // deepens at its abutments, and its gussets are added under the slab at the wall faces.
@@ -850,6 +972,7 @@ export function girderDepth(c, s, u = 0) {
   return (c.variableDepth ? haunchedDepth(c, s, u, typical) : typical) + gussetDepth(c, s, u);
 }
 function haunchedDepth(c, s, u, typical) {
+  c = c.$haunch ?? c;
   const bearingZone = 0.7; // Bearings are 0.5 m from supports; 0.3–0.7 m spans 400 mm above each pad.
   if (c.spans.length === 1) {
     const L = totalLength(c),
@@ -861,7 +984,7 @@ function haunchedDepth(c, s, u, typical) {
   // Each half-haunch is tangent to the shallow soffit at its outer end,
   // with maximum depth at the actual skewed pier intersection.
   const ss = stations(c),
-    frame = c.structureSystem === 'frame';
+    frame = isFrame(c);
   let factor = 0;
   for (let j = frame ? 0 : 1; j < (frame ? ss.length : ss.length - 1); j++) {
     const pier = supportStation(c, ss[j], u),
@@ -880,7 +1003,7 @@ function haunchedDepth(c, s, u, typical) {
 // 0.9.0: gussets of a solid-slab rigid frame, at the abutment walls (1.8 m seat) and at wall piers (column piers have
 // none: a full-width gusset would hang in the air between the columns).
 export const ABUTMENT_SEAT = 1.8;
-export const hasGussets = c => c.structureSystem === 'frame' && c.material === 'slab' && c.gussetShape !== 'none';
+export const hasGussets = c => isFrame(c) && c.material === 'slab' && c.gussetShape !== 'none';
 const gussetPier = c => ['wall', 'hammerhead'].includes(c.pierType);
 export function gussetDepth(c, s, u = 0) {
   if (!hasGussets(c)) return 0;
@@ -916,7 +1039,7 @@ export function gussetBreaks(c) {
   });
 }
 export function setClearance(c, i, value) {
-  if (!Number.isFinite(value) || value < 0.3 || value > 35) throw Error('Clearance: enter 0.3 to 35 m.');
+  if (!Number.isFinite(value) || value < 0.3 || value > 85) throw Error('Clearance: enter 0.3 to 85 m.');
   const elevation = c.spans[i].elevation + clearance(c, i) - value;
   let a = i,
     b = i;
@@ -950,7 +1073,7 @@ export function waterGroups(c) {
   return groups;
 }
 export function encodeConfig(c, camera) {
-  return encodeURIComponent(JSON.stringify({ config: c, camera }));
+  return encodeURIComponent(JSON.stringify({ config: linkConfig(c), camera }));
 }
 export function decodeConfig(hash) {
   if (hash.length > 24000) throw Error('The shared configuration is too large.');

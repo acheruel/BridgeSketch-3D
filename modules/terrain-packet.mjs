@@ -5,6 +5,7 @@
 // that becomes the bridge midpoint, `azimuth` the compass bearing (degrees clockwise from north) of the bridge direction
 // (west abutment -> east abutment is 90), and scene y = packet z + zOffset.
 import { frame, profile, totalLength } from './geometry.mjs';
+import { cleanRecord } from './atlas-record.mjs';
 
 export const PACKET_TYPE = 'bs3d-terrain',
   PACKET_VERSION = 1,
@@ -177,7 +178,7 @@ export function validatePacket(p) {
     ...(images.length ? { images } : {}),
     zones,
     ...(buildings.length ? { buildings } : {}),
-    bridge: axis ? { axis, structure: p.bridge.structure ?? null } : null,
+    bridge: axis ? { axis, structure: cleanRecord(p.bridge.structure) } : null,
     attribution: Array.isArray(p.attribution) ? p.attribution.map(String) : [],
   };
 }

@@ -30,14 +30,25 @@ import {
   trussAxis,
   trussChord,
   bearingPositions,
+  buriedHalf,
+  HEADWALL,
+  highestDeck,
+  isBuried,
+  isFrame,
+  isTimber,
+  longestSpan,
+  SPAN_MIN,
 } from './geometry.mjs';
 import { psboxParts } from './systems.mjs';
+import { tbeamSection } from './sections.mjs';
+import { PLANK, STRIP } from './timber.mjs';
 import { profileCsv, profileTable, frenchNumber } from './road-profile.mjs';
 import { release } from './release.mjs';
 import { presets, makePreset } from './presets.mjs';
 import {
   makeMaterials,
   buildBridge,
+  applyFinishes,
   disposeModel,
   obstacleTour,
   animateTraffic,
@@ -48,6 +59,8 @@ import {
   frameShadows,
 } from './scene.mjs';
 import { makeSky } from './sky.mjs';
+import { createHorizon } from './horizon.mjs';
+import { createNearShadow } from './near-shadow.mjs';
 import {
   CURB_HEIGHT,
   RAIL_311A,
@@ -71,9 +84,14 @@ import { renderSettings, effectiveQuality, setGpuName, stepDownAuto, gpuInfo } f
 import { createHistory } from './history.mjs';
 import { createDemImport, saveOverlay, loadOverlay, clearOverlay } from './dem-ui.mjs';
 import { siteSun } from './terrain-packet.mjs';
-import { roadFootprints, intersectsRoad, setActiveDem, setTwinZone, setGroundOverride, terrainSampler } from './terrain.mjs';
+import { roadFootprints, intersectsRoad, setActiveDem, setTwinRoads, setTwinZone, setGroundOverride, terrainSampler } from './terrain.mjs';
 import { setGroundPartner } from './dem.mjs';
-import { ROLES, otherConfig, placementOf, twinPlacement, twinToA, aToTwin, switchTo, mainRole, mainPlacement, pairFromA } from './twin.mjs';
+import { ROLES, placementOf, aToTwin, twinToA, switchTo, mainRole, mainPlacement, pairFromA } from './twin.mjs';
+import { activeOption, existingBridge, optionConfig, optionIds, optionName, phaseLimit } from './options.mjs';
+import { buildGuest, groundZones, groupOf, ownObjects, place, volumes } from './guest.mjs';
+import { createOptions } from './options-ui.mjs';
+import { buildWorks } from './phases.mjs';
+import { createPhases } from './phases-ui.mjs';
 import { createTwinPanel } from './twin-ui.mjs';
 import {
   isNum,
@@ -153,8 +171,16 @@ const tier = () => renderSettings[effectiveQuality(config.renderQuality)];
 let post = null;
 // Every visible frame goes through the bloom chain unless the tier or the Glow option turns it off.
 // 0.7.2: the north badge of imported sites (bottom left, 0.6.9) is gone; the import dialog keeps its north arrow.
+// 0.10.0: country around the site (horizon.mjs), kept outside the model: measurements, framing and exports ignore it.
+let horizon = null,
+  nearShadow = null; // 0.10.0: sharp shadows around the point looked at (near-shadow.mjs)
+const siteTerrain = () => {
+  let found = null;
+  model.root.traverse(o => (found ??= o.userData.horizon ? o : null));
+  return found;
+};
 const draw = () => {
-  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0 });
+  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0, ao: tier().ao ?? 0, paint: compare?.guest ? paintSides : worksShown() ? paintWorks : null });
 };
 // Frame statistics for the Stats overlay and the Auto quality: loop rate, CPU time and GPU time (timer query).
 const perf = { frames: 0, since: 0, fps: 0, cpu: 0, gpu: null, lowSince: null, query: null, ext: null };
@@ -326,7 +352,7 @@ function refreshForm() {
   $('spanLengths').innerHTML = config.spans
     .map(
       (span, i) =>
-        `<label>Span ${i + 1} · m${numInput({ span: i, key: 'length', min: 10, max: 150, step: 1, value: span.length })}</label>`,
+        `<label>Span ${i + 1} · m${numInput({ span: i, key: 'length', min: SPAN_MIN, max: longestSpan(config), step: 1, value: span.length })}</label>`,
     )
     .join('');
   activeSpan = Math.min(activeSpan, config.spans.length - 1);
@@ -337,8 +363,8 @@ function refreshForm() {
   $('spanRows').innerHTML = config.spans
     .map(
       (span, i) =>
-        `<section class="span-row" ${i === activeSpan ? '' : 'hidden'}><h3>SPAN ${i + 1}</h3><label>Crossing<select data-span="${i}" data-key="obstacle">${['water', 'road', 'rail', 'land'].map(v => `<option value="${v}" ${span.obstacle === v ? 'selected' : ''}>${{ water: 'Water', road: 'Road', rail: 'Railway', land: 'Open ground · no crossing' }[v]}</option>`).join('')}</select></label><label>Vertical clearance · m${numInput({ span: i, key: 'clearance', min: '.3', max: 35, step: '.01', value: clearance(config, i).toFixed(2) })}</label><details ${crossingOpen[i] ? 'open' : ''}><summary>Crossing dimensions</summary><div class="field-grid">${[
-          ['width', 'Width · m', 3, 60],
+        `<section class="span-row" ${i === activeSpan ? '' : 'hidden'}><h3>SPAN ${i + 1}</h3><label>Crossing<select data-span="${i}" data-key="obstacle">${['water', 'road', 'rail', 'land'].map(v => `<option value="${v}" ${span.obstacle === v ? 'selected' : ''}>${{ water: 'Water', road: 'Road', rail: 'Railway', land: 'Open ground · no crossing' }[v]}</option>`).join('')}</select></label><label>Vertical clearance · m${numInput({ span: i, key: 'clearance', min: '.3', max: 85, step: '.01', value: clearance(config, i).toFixed(2) })}</label><details ${crossingOpen[i] ? 'open' : ''}><summary>Crossing dimensions</summary><div class="field-grid">${[
+          ['width', 'Width · m', 2, config.structureSystem === 'cable' ? longestSpan(config) : 60],
           ['elevation', 'Elevation · m', -5, 15],
           ['angle', 'Crossing angle · °', 35, 145],
         ]
@@ -387,7 +413,24 @@ function syncEnabled() {
     box = config.material === 'box',
     psbox = config.material === 'psbox',
     slab = config.material === 'slab',
-    system = config.structureSystem;
+    system = config.structureSystem,
+    // 0.10.0: new systems, girders and decks.
+    tbeam = config.material === 'tbeam',
+    buried = system === 'buried',
+    cable = system === 'cable',
+    timber = config.deckType === 'timber';
+  $('buried-fields').hidden = !buried;
+  $('cable-fields').hidden = !cable;
+  $('pylon-shape-label').hidden = config.cablePlanes === 'central';
+  form.elements.cablePlanes.disabled = config.trafficMode === 'cyclists';
+  $('deck-type-label').hidden = config.material !== 'steel' || cable;
+  form.elements.elevation.max = String(highestDeck(config));
+  form.elements.deck.disabled = timber || buried || (slab && system !== 'truss');
+  for (const name of ['sidewalkSide', 'medianType']) form.elements[name].disabled = timber || buried;
+  for (const name of ['leftRailing', 'rightRailing']) form.elements[name].disabled = buried;
+  for (const name of ['abutmentType', 'approachWalls', 'frontSlope', 'pierType']) form.elements[name].disabled = buried;
+  form.elements.approachBarrier.querySelector('[value="extend"]').disabled = buried;
+  form.elements.crossfall.querySelector('[value="crown"]').disabled = timber;
   $('arch-fields').hidden = system !== 'arch';
   $('cross-slope-label').hidden = !['left', 'right'].includes(config.crossfall);
   $('crown-offset-label').hidden = config.crossfall === 'flat';
@@ -404,10 +447,14 @@ function syncEnabled() {
   form.elements.depth.disabled = truss;
   // Frames are monolithic concrete: solid slab or prestressed box only.
   for (const option of form.elements.material.options)
-    option.disabled = (system === 'frame' || system === 'strutted') && !['slab', 'psbox'].includes(option.value);
-  form.elements.continuous.disabled = psbox || system === 'frame' || system === 'strutted';
+    option.disabled = buried
+      ? option.value !== 'slab'
+      : cable
+        ? !(config.cablePlanes === 'central' ? ['box', 'psbox'] : ['steel', 'box', 'slab', 'psbox']).includes(option.value)
+        : (system === 'frame' || system === 'strutted') && !['slab', 'psbox'].includes(option.value);
+  form.elements.continuous.disabled = psbox || cable || buried || system === 'frame' || system === 'strutted';
   $('nebt-label').hidden = steel || slab || psbox;
-  $('steel-depth-label').hidden = !steel && !psbox;
+  $('steel-depth-label').hidden = !steel && !psbox && !tbeam;
   $('slab-depth-label').hidden = !slab;
   $('steel-color-controls').hidden = !steel;
   $('group-steel-finish').hidden = !steel;
@@ -416,7 +463,7 @@ function syncEnabled() {
   for (const name of ['girders', 'overhang'])
     form.elements[name].disabled = slab || psbox || truss || (box && name === 'overhang');
   // Precast NEBT girders have a constant depth: no variable-depth option.
-  $('variable-depth-fields').hidden = config.material === 'concrete' || truss;
+  $('variable-depth-fields').hidden = config.material === 'concrete' || truss || buried || cable;
   form.elements.variableDepth.disabled = config.material === 'concrete';
   form.elements.pierDepth.disabled = !config.variableDepth;
   form.elements.taper.disabled = !config.variableDepth;
@@ -427,7 +474,7 @@ function syncEnabled() {
   $('box-count-label').hidden = !box;
   setNum($('boxCount'), config.girders);
   setNum(form.elements.girders, config.girders);
-  form.elements.wingAngle.disabled = config.abutmentType !== 'wing';
+  form.elements.wingAngle.disabled = config.abutmentType !== 'wing' || buried;
   $('wing-angle-label').hidden = config.abutmentType !== 'wing';
   const columnPier = ['bent', 'portal'].includes(config.pierType),
     cappedPier = columnPier || config.pierType === 'vshape';
@@ -453,7 +500,7 @@ function syncEnabled() {
   form.elements.medianTreeSpacing.disabled = config.medianType !== 'grass';
   $('median-approach-label').hidden = config.medianType === 'none';
   form.elements.lightSides.querySelector('[value="median"]').disabled = config.medianType === 'none';
-  $('gusset-fields').hidden = config.structureSystem !== 'frame';
+  $('gusset-fields').hidden = !isFrame(config);
   form.elements.gussetShape.disabled = !slab;
   form.elements.gussetLength.disabled = form.elements.gussetHeight.disabled = !slab || config.gussetShape === 'none';
   const paint = steelFinishes[config.steelColor] ?? config.steelColor;
@@ -490,7 +537,11 @@ function syncEnabled() {
   $('hammerhead-flare-label').hidden = config.hammerheadShape !== 'flared';
   form.elements.vAngle.disabled = !config.vCap;
   $('continuity-note').textContent =
-    system === 'frame'
+    buried
+      ? 'Slab cast with its walls, under the fill of the road.'
+      : cable
+      ? 'Deck continuous from end to end, held by the stays.'
+      : system === 'frame'
       ? 'Rigid frame: deck built into every support, no bearings.'
       : system === 'strutted'
         ? 'Strutted frame: deck built into the inclined legs; bearings at the abutments only.'
@@ -504,13 +555,19 @@ function syncEnabled() {
       ? 'Separate girder spans with joints at piers.'
       : steel
         ? 'Unbroken girders and one bearing line at each pier.'
-        : 'Precast spans joined with concrete closure diaphragms.';
-  form.elements.material.options[0].disabled = config.curved || system === 'frame' || system === 'strutted';
+        : tbeam
+          ? 'T-beams cast with the slab, continuous over the piers.'
+          : 'Precast spans joined with concrete closure diaphragms.';
+  if (config.curved) form.elements.material.options[0].disabled = true;
   form.elements.radius.disabled = !config.curved;
   form.elements.direction.disabled = !config.curved;
   form.elements.rise.disabled = config.profile !== 'crest';
   form.elements.grade.disabled = config.profile !== 'constant';
-  $('material-note').textContent = truss
+  $('material-note').textContent = tbeam
+    ? 'Rectangular beams cast in place with the slab · depth under the slab'
+    : timber && !truss
+    ? 'Steel girders under transverse timber planks (150 mm), running strips under the wheels'
+    : truss
     ? `Two steel ${config.trussType} trusses (${config.trussPattern}); the deck rests on floor beams between the bottom chords`
     : psbox
     ? `Prestressed concrete ${config.psboxCount > 1 ? config.psboxCount + ' single-cell boxes' : 'box · ' + (config.width > 16 ? 'two cells' : 'one cell')}, inclined webs, depth from the deck top`
@@ -569,6 +626,7 @@ function updateGroupMeta() {
     'model-spans': `${count(c.spans.length, 'span')} · ${totalLength(c).toFixed(0)} m`,
     'model-align': c.curved ? `Curved · R ${c.radius} m` : 'Straight',
     'model-skew': `${c.skew}° · ${c.elevation} m`,
+    'model-phases': c.phases ? `${Math.min(c.phases.count, phaseLimit(c))} phases` : 'None',
     'model-profile': c.profile === 'crest' ? `Crest ${c.rise} m` : `Grade ${c.grade} %`,
     'deck-road': `${c.width} m · ${c.laneCount === 0 ? 'no lane' : count(c.laneCount, 'lane')}${c.trafficMode === 'cyclists' ? ' · cycling' : ''}`,
     'deck-crossfall': label('crossfall'),
@@ -578,7 +636,7 @@ function updateGroupMeta() {
     'deck-approach': label('approachBarrier'),
     'deck-light': c.lighting === 'none' ? 'Off' : `${label('lighting')} · ${c.lightSpacing} m`,
     'str-system': c.structureSystem === 'truss' ? `${label('trussType')} ${label('trussPattern')} truss` : label('structureSystem'),
-    'str-type': label('material'),
+    'str-type': c.deckType === 'timber' ? 'Steel · timber deck' : label('material'),
     'str-dim': c.material === 'slab' ? `${c.slabDepth} m` : c.material === 'concrete' ? `NEBT ${Math.round(c.depth * 1000)}` : `${c.depth} m`,
     'str-depth': `${c.variableDepth ? 'Variable' : 'Constant'}${c.continuous ? ' · continuous' : ''}`,
     'str-conc': label('concreteFinish'),
@@ -687,6 +745,7 @@ function applyTimeOfDay(hour, flowing = false) {
   envDirty = true;
   scene.environmentIntensity = 0.25 + 0.75 * daylight - 0.1 * golden;
   model?.lighting?.setOn(lightsOn(hour));
+  compare?.guest?.each(m => m.lighting?.setOn(lightsOn(hour)));
   // Rain and snow: overcast sky, softer key light, denser haze.
   const wet = config.weather === 'rain' || config.weather === 'snow';
   if (wet) {
@@ -806,14 +865,15 @@ function renderSection() {
     half = c.width / 2;
   const actualDepth = girderDepth(c, s),
     depthAt = u => girderDepth(c, supportStation(c, s, u), u),
-    top = c.material === 'slab' ? -0.065 : girderTop(c, i, s) - profile(c, s);
+    buried = isBuried(c),
+    top = c.material === 'slab' ? (buried ? -c.fillDepth : -0.065) : girderTop(c, i, s) - profile(c, s);
   const deepest = Math.max(
     actualDepth,
     ...Array.from({ length: c.material === 'slab' ? 9 : c.girders }, (_, g) =>
       depthAt(c.material === 'slab' ? -half + (c.width * g) / 8 : -half + c.overhang + g * spacing(c)),
     ),
   );
-  const bottom = c.material === 'slab' ? -deepest - 0.065 : top - deepest;
+  const bottom = top - deepest;
   // Deck and slab follow crossfall; NEBT/I flanges stay level, boxes follow the slab.
   const xf = u => crossAt(c, u);
   const svg = $('sectionSvg'),
@@ -824,7 +884,7 @@ function renderSection() {
   const truss = c.structureSystem === 'truss',
     lo = Math.min(bottom + lowestCross(c) - 1.05, -2),
     hi = truss ? Math.max(2.75, c.trussHeight - 0.2) : 2.75,
-    k = Math.min((svgWidth - 60) / (c.width + 2.4), 360 / (hi - lo)),
+    k = Math.min((svgWidth - 60) / ((buried ? 2 * buriedHalf(c) : c.width) + 2.4), 360 / (hi - lo)),
     cy = 290 + (k * (hi + lo)) / 2;
   const poly = (points, fill, stroke = '#344a50', sheared = true) =>
     `<polygon points="${(sheared ? crossfallSection(c, points) : points).map(([u, y]) => [u, sheared ? y + xf(u) : y].join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width=".018"/>`;
@@ -841,9 +901,20 @@ function renderSection() {
       sheared,
     );
   // Concrete outlines carry the same 15 × 15 mm chamfers as the 3D model.
+  const timber = isTimber(c),
+    timberTop = timber && c.trafficMode !== 'cyclists' && c.laneCount ? -STRIP : 0,
+    plankBottom = timber ? timberTop - (timberTop ? PLANK : 0.1) : -0.065 - c.deck;
   const concrete = (points, fill) => poly(chamferSection(points), concreteFinishes[c.concreteFinish] ?? fill);
   let drawing = `<line x1="${-half - 1}" x2="${half + 1}" y1="0" y2="0" stroke="#849596" stroke-width=".018" stroke-dasharray=".12 .1"/>`;
-  if (c.material === 'slab') {
+  if (buried) {
+    // 0.10.0: buried frame: the fill between the road and the slab, its headwalls, the slab.
+    const w = buriedHalf(c),
+      shoulder = half - 0.55;
+    drawing += poly([[-shoulder, -0.17], [shoulder, -0.17], [w - 0.3, top + HEADWALL], [w - 0.3, top], [0.3 - w, top], [0.3 - w, top + HEADWALL]], '#b7a98b', undefined, false);
+    drawing += poly([[-half, 0], [half, 0], [half, -0.17], [-half, -0.17]], '#4c5458');
+    for (const side of [-1, 1]) drawing += rectangle(side < 0 ? -w : w - 0.3, side < 0 ? 0.3 - w : w, top + HEADWALL, top, '#a7a49a', false);
+    drawing += poly([[-w, top], [w, top], [w, bottom], [-w, bottom]], concreteFinishes[c.concreteFinish] ?? '#a7a49a', undefined, false);
+  } else if (c.material === 'slab') {
     const us = Array.from({ length: 25 }, (_, j) => -half + (c.width * j) / 24);
     drawing += concrete(
       [...us.map(u => [u, -0.065]), ...[...us].reverse().map(u => [u, -0.065 - depthAt(u)])],
@@ -877,7 +948,8 @@ function renderSection() {
     }
     if (c.trussType === 'through')
       drawing += rectangle(-tu, tu, axis + c.trussHeight + 0.125, axis + c.trussHeight - 0.125, paint);
-    drawing += concrete(
+    if (timber) drawing += rectangle(-inner, inner, timberTop, plankBottom, '#b99468');
+    else drawing += concrete(
       [
         [-inner, -0.065],
         [inner, -0.065],
@@ -891,7 +963,9 @@ function renderSection() {
       const u = -half + c.overhang + g * spacing(c),
         girderDepthAt = depthAt(u),
         sections =
-          c.material === 'concrete'
+          c.material === 'tbeam'
+            ? [tbeamSection(girderDepthAt)]
+            : c.material === 'concrete'
             ? [nebtSection(girderDepthAt)]
             : c.material === 'box'
               ? Object.values(boxSection(girderDepthAt, c.boxTopWidth, c.boxBottomWidth, 0.05, c.web))
@@ -901,7 +975,7 @@ function renderSection() {
       for (const section of sections)
         drawing += poly(
           section.map(([x, y]) => [x + u, y + beamTop + (c.material === 'box' ? xf(x + u) : xg)]),
-          c.material === 'concrete'
+          c.material === 'concrete' || c.material === 'tbeam'
             ? '#aba79a'
             : (() => {
                 const finish = c.fasciaColor !== 'same' && (g === 0 || g === c.girders - 1) ? c.fasciaColor : c.steelColor;
@@ -922,7 +996,7 @@ function renderSection() {
               false,
             ).replace('stroke="#344a50"', 'stroke="#344a50" stroke-dasharray=".05 .04"');
       // Haunch over each top flange (NEBT: the full 1200 mm flange): level on the flange, sloped under the slab.
-      for (const flange of c.material === 'box'
+      for (const flange of c.material === 'tbeam' ? [] : c.material === 'box'
         ? [sections[0], sections[1]]
         : [
             [
@@ -934,18 +1008,19 @@ function renderSection() {
           b = u + flange[1][0];
         drawing += poly(
           [
-            [a, -0.065 - c.deck + xf(a)],
-            [b, -0.065 - c.deck + xf(b)],
+            [a, plankBottom + xf(a)],
+            [b, plankBottom + xf(b)],
             [b, beamTop + (c.material === 'box' ? xf(b) : xg)],
             [a, beamTop + (c.material === 'box' ? xf(a) : xg)],
           ],
-          '#c0bdb1',
+          timber ? '#a98a63' : '#c0bdb1',
           undefined,
           false,
         );
       }
     }
-    drawing += concrete(
+    if (timber) drawing += rectangle(-half, half, timberTop, plankBottom, '#b99468');
+    else drawing += concrete(
       [
         [-half, -0.065],
         [half, -0.065],
@@ -956,7 +1031,7 @@ function renderSection() {
     );
   }
   // Asphalt covers the roadway only; sidewalks, curbs, barriers and medians stand on the slab.
-  for (const [a, b] of road.medianWidth
+  for (const [a, b] of timber || buried ? [] : road.medianWidth
     ? [
         [road.roadMin, road.medianMin],
         [road.medianMax, road.roadMax],
@@ -998,7 +1073,11 @@ function renderSection() {
           ) +
           // 0.9.0: turf of a grass median (unless paved over the bridge).
           (c.medianType === 'grass' && c.medianOnBridge !== 'paved' ? rectangle(road.medianMin + 0.15, road.medianMax - 0.15, 0.21, 0.15, '#6f8f4e') : '');
-  for (const u of road.laneEdges) drawing += rectangle(u - 0.04, u + 0.04, 0.012, 0.004, '#f5f2e7');
+  // 0.10.0: running strips of a timber deck, edge beams of a cable-stayed deck.
+  if (timberTop) for (const u of road.laneCenters) for (const side of [-1, 1]) drawing += rectangle(u + side * 0.92 - 0.5, u + side * 0.92 + 0.5, 0, timberTop, '#a98a63');
+  if (c.structureSystem === 'cable' && c.cablePlanes === 'edges')
+    for (const side of [-1, 1]) drawing += rectangle(side < 0 ? -half - 0.7 : half, side < 0 ? -half : half + 0.7, 0.08, plankBottom - 0.55, '#aba79a');
+  for (const u of timber ? [] : road.laneEdges) drawing += rectangle(u - 0.04, u + 0.04, 0.012, 0.004, '#f5f2e7');
   const railing = (edge, side, type, raised = null) => {
     if (isConcrete(type)) {
       let result = concrete(concreteBarrier(type, edge, side, raised ?? -0.065), '#a9a79d');
@@ -1011,6 +1090,11 @@ function renderSection() {
         result += rectangle(u - r.width / 2, u + r.width / 2, top + r.rise, top + r.rise - r.depth, '#879597');
       }
       return result;
+    }
+    if (type === 'timber') {
+      const base = raised ?? (timber ? timberTop : -0.065),
+        bar = (near, far, t, d) => rectangle(...[edge - side * near, edge - side * far].sort((p, q) => p - q), t, d, '#a98a63');
+      return (raised === null ? bar(0.25, 0.45, base + 0.32, base + 0.1) : '') + bar(0.02, 0.2, 1.06, base) + bar(0.2, 0.25, 0.6, 0.36) + bar(0.2, 0.25, 1, 0.76) + bar(-0.01, 0.27, 1.11, 1.06);
     }
     // No wheel curb on a raised sidewalk: posts are anchored in the sidewalk.
     if (type === 'SDC') {
@@ -1046,7 +1130,7 @@ function renderSection() {
     return result;
   };
   drawing +=
-    railing(-half, -1, c.leftRailing, road.left ? walkTop(-1, -half) : null) +
+    buried ? '' : railing(-half, -1, c.leftRailing, road.left ? walkTop(-1, -half) : null) +
     railing(half, 1, c.rightRailing, road.right ? walkTop(1, half) : null);
   if (c.sidewalkRailing !== 'none')
     for (const [side, on] of [
@@ -1082,6 +1166,7 @@ function renderSection() {
   chain([-half, half], 2.45);
   if (c.material === 'psbox') chain([-half, half, ...psboxLayout(c).centres], bottom - 0.55, bottom - 0.1);
   else if (truss) chain([-half, half, ...bearingPositions(c)], bottom - 0.55, bottom - 0.1);
+  else if (buried) chain([-buriedHalf(c), -half, half, buriedHalf(c)], bottom - 0.55, bottom - 0.1);
   else if (c.material !== 'slab' && c.girders > 1)
     chain([-half, half, ...Array.from({ length: c.girders }, (_, g) => -half + c.overhang + g * spacing(c))], bottom - 0.55, bottom - 0.1);
   // Structure depth at the section, beside the left edge.
@@ -1110,8 +1195,8 @@ function renderSection() {
     today = `${sectionDate.getFullYear()}-${String(sectionDate.getMonth() + 1).padStart(2, '0')}-${String(sectionDate.getDate()).padStart(2, '0')}`,
     bx = svgWidth - 300,
     escape = t => t.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-  const titleBlock = `<g font-size="12" fill="#17374b"><rect x="${bx}" y="492" width="280" height="92" fill="#fff" stroke="#17374b" stroke-width="1.2"/><line x1="${bx}" x2="${bx + 280}" y1="518" y2="518" stroke="#17374b"/><line x1="${bx}" x2="${bx + 280}" y1="540" y2="540" stroke="#8aa1a7"/><line x1="${bx}" x2="${bx + 280}" y1="562" y2="562" stroke="#8aa1a7"/><text x="${bx + 10}" y="510" font-size="13" font-weight="600">${escape(c.name || 'Unnamed variant')}</text><text x="${bx + 10}" y="533">Transverse section · station ${s.toFixed(2)} m</text><text x="${bx + 10}" y="555">${escape(release.name)} v${release.version} · ${today}</text><text x="${bx + 10}" y="577">Dimensions in metres</text></g>`;
-  svg.innerHTML = `<title>Transverse deck section at station ${s.toFixed(2)} metres</title><g transform="translate(${svgWidth / 2} ${cy}) scale(${k} ${-k})">${drawing}</g><text x="30" y="54" fill="#17374b" font-size="22" font-weight="600">TRANSVERSE DECK SECTION</text><text x="30" y="83" fill="#557279" font-size="15">Station ${s.toFixed(2)} m · Deck ${c.width.toFixed(2)} m · ${truss ? `Steel ${c.trussType} truss, ${c.trussHeight.toFixed(2)} m` : c.material === 'box' ? 'Steel box' : c.material === 'steel' ? 'Steel plate' : c.material === 'slab' ? 'Concrete slab' : c.material === 'psbox' ? 'Prestressed concrete box' : 'Concrete NEBT'} · Depth ${actualDepth.toFixed(2)} m</text><text x="30" y="575" fill="#557279" font-size="14">Looking toward bridge end · Left / right follow alignment</text>${dims}${titleBlock}`;
+  const titleBlock = `<g font-size="12" fill="#17374b"><rect x="${bx}" y="492" width="280" height="92" fill="#fff" stroke="#17374b" stroke-width="1.2"/><line x1="${bx}" x2="${bx + 280}" y1="518" y2="518" stroke="#17374b"/><line x1="${bx}" x2="${bx + 280}" y1="540" y2="540" stroke="#8aa1a7"/><line x1="${bx}" x2="${bx + 280}" y1="562" y2="562" stroke="#8aa1a7"/><text x="${bx + 10}" y="510" font-size="13" font-weight="600">${escape(c.name || 'Unnamed option')}</text><text x="${bx + 10}" y="533">Transverse section · station ${s.toFixed(2)} m</text><text x="${bx + 10}" y="555">${escape(release.name)} v${release.version} · ${today}</text><text x="${bx + 10}" y="577">Dimensions in metres</text></g>`;
+  svg.innerHTML = `<title>Transverse deck section at station ${s.toFixed(2)} metres</title><g transform="translate(${svgWidth / 2} ${cy}) scale(${k} ${-k})">${drawing}</g><text x="30" y="54" fill="#17374b" font-size="22" font-weight="600">TRANSVERSE DECK SECTION</text><text x="30" y="83" fill="#557279" font-size="15">Station ${s.toFixed(2)} m · Deck ${c.width.toFixed(2)} m · ${truss ? `Steel ${c.trussType} truss, ${c.trussHeight.toFixed(2)} m` : c.material === 'box' ? 'Steel box' : c.material === 'steel' ? 'Steel plate' : c.material === 'slab' ? 'Concrete slab' : c.material === 'psbox' ? 'Prestressed concrete box' : c.material === 'tbeam' ? 'Concrete T-beams' : 'Concrete NEBT'} · Depth ${actualDepth.toFixed(2)} m</text><text x="30" y="575" fill="#557279" font-size="14">Looking toward bridge end · Left / right follow alignment</text>${dims}${titleBlock}`;
 }
 // 0.6.4: span lengths under the Elevation view, a dimension chain like the Section drawing. Supports are projected
 // with the camera, so the chain follows pans and zooms; it sits below the lowest point of the structure.
@@ -1206,19 +1291,37 @@ function update(raw, options = {}) {
 // site (crossings, terrain, vegetation): it is the main configuration, or one of the others while another bridge is
 // being edited. The other bridges are built first, without a site: their footprints keep the site's roads, trees and
 // grass off their decks and approaches, and they stand on the same ground.
-function buildPair(next) {
+// 0.10.0: parts of the bridges on screen, by role, used again by the next build when nothing they read has changed.
+let builtParts = new Map(),
+  partsMoved = false;
+function buildPair(next, fresh = false) {
   setTwinZone(null);
-  if (!next.twin) return buildBridge(next, materials, { dem: demOverlay });
-  const dm = mainDem(next),
-    all = [
-      { role: mainRole(next), c: next, p: null },
-      ...next.twin.others.map(o => ({ role: o.role, c: otherConfig(next, o.role), p: placementOf(next, o.role) })),
-    ];
-  for (const b of all) {
-    b.toLocal = b.p ? (x, z) => aToTwin(b.p, x, z) : (x, z) => [x, z]; // main frame -> this bridge's frame
-    b.toMain = b.p ? (x, z) => twinToA(b.p, x, z) : (x, z) => [x, z];
-    b.dem = dm && b.p ? { ...dm, placement: twinPlacement(dm.placement, b.p) } : dm;
+  const kept = fresh ? new Map() : builtParts,
+    built = new Map(),
+    // The bridges of a site share its ground, cuttings and clearings: any change of one is a change for the others.
+    others = role => (next.twin ? JSON.stringify([next.twin.others.map(o => (o.role === role ? { ...o, bridge: null } : o)), mainRole(next), role === mainRole(next) ? null : { ...next, twin: null, options: null }]) : ''),
+    options = role => ({ previous: kept.get(role), context: others(role) }),
+    keep = (role, model) => {
+      built.set(role, model.parts);
+      return model;
+    },
+    // 0.10.0: while two options are compared, the site is cleared for both (its own part only is built again).
+    extra = compare ? groundZones(optionConfig(next, compare.id)) : works && next.phases?.existing && !next.twin ? groundZones(existingBridge(next)) : null,
+    siteContext = extra && extra.key !== groundZones(pairFromA(next)).key ? extra.key : '';
+  partsMoved = false;
+  if (!next.twin) {
+    if (siteContext) setTwinZone((x, z, margin = 0) => extra.hit(x, z, margin));
+    let single;
+    try {
+      single = keep('A', buildBridge(next, materials, { dem: demOverlay, parts: options('A'), siteContext }));
+    } finally {
+      setTwinZone(null);
+    }
+    builtParts = built;
+    return Object.assign(single, { bridges: [{ role: 'A', model: single, dem: demOverlay }], siteContext, finish: next });
   }
+  const dm = mainDem(next),
+    all = groupOf(next, dm);
   const site = all.find(b => b.role === 'A') ?? all[0],
     guests = all.filter(b => b !== site),
     between = (from, to) => (x, z) => to.toLocal(...from.toMain(x, z));
@@ -1234,30 +1337,33 @@ function buildPair(next) {
   try {
     for (const g of guests) {
       // 0.7.1: each bridge has its own traffic (variant = its letter)
-      g.model = buildBridge(g.c, materials, { site: false, lights: true, fills: true, dem: g.dem, variant: ROLES.indexOf(g.role) });
+      g.model = buildBridge(g.c, materials, { site: false, lights: true, fills: true, dem: g.dem, variant: ROLES.indexOf(g.role), parts: options(g.role) });
+      keep(g.role, g.model);
+      partsMoved ||= g.model.reused > 0;
       zones.push({ zones: roadFootprints(g.c), to: between(site, g) });
     }
-    setTwinZone((x, z, margin = 0) =>
-      zones.some(({ zones: list, to }) => {
-        const [u, v] = to(x, z);
-        return intersectsRoad(list, u, v, margin);
-      }),
+    setTwinRoads(guests.map(g => ({ c: g.c, to: between(g, site) })));
+    setTwinZone(
+      (x, z, margin = 0) =>
+        zones.some(({ zones: list, to }) => {
+          const [u, v] = to(x, z);
+          return intersectsRoad(list, u, v, margin);
+        }) || (!!siteContext && extra.hit(x, z, margin)),
     );
-    site.model = buildBridge(site.c, materials, { dem: site.dem });
+    site.model = keep(site.role, buildBridge(site.c, materials, { dem: site.dem, parts: options(site.role), siteContext }));
   } catch (e) {
     for (const g of guests) if (g.model) disposeModel(g.model);
     setTwinZone(null);
+    setTwinRoads(null);
     setActiveDem(dm);
     throw e;
   }
+  builtParts = built;
   setActiveDem(dm);
   const root = new T.Group();
   for (const b of all) {
     b.model.root.name = `Bridge ${b.role}`;
-    if (b.p) {
-      b.model.root.position.set(b.p.shift, 0, b.p.spacing);
-      b.model.root.rotation.y = (-b.p.turn * Math.PI) / 180;
-    }
+    place(b.model.root, b.p);
     root.add(b.model.root);
   }
   root.updateMatrixWorld(true);
@@ -1273,26 +1379,262 @@ function buildPair(next) {
     lighting: lights.length
       ? { ...lights[0], setOn: on => lights.forEach(l => l.setOn(on)), setHidden: h => lights.forEach(l => l.setHidden?.(h)), dispose: () => lights.forEach(l => l.dispose()) }
       : null,
+    bridges: all.map(b => ({ role: b.role, model: b.model, dem: b.dem })),
+    siteContext,
+    finish: site.c,
     // Scene frame -> frame of the site (tree level of detail works in the site's own coordinates).
     toSite: site === all[0] ? null : site.model.root.matrixWorld.clone().invert(),
   };
 }
-function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false, editKey = null, baseline = false } = {}) {
+// 0.10.0: comparison of two options (options.mjs) on the site of the one being edited. compare = null outside of it:
+// nothing more is then built nor drawn. The scene is painted twice, each time in its part of the picture (scissor), with
+// the objects and the finishes of one option; each side has its own sun shadows and its own reflection in the water.
+let compare = null, // { id, split, guest, objects, shadow, stale, mirror, turn }
+  optionsPanel = null;
+function syncGuest() {
+  const cfg = optionConfig(config, compare.id),
+    sampler = demOverlay ? null : terrainSampler(model.finish),
+    L = totalLength(cfg) / 2 + 60;
+  let key = 0;
+  if (sampler)
+    for (let i = 0; i <= 40; i++) for (let j = -6; j <= 6; j++) key = (key * 31 + Math.round(1000 * sampler((i / 20 - 1) * L, j * 6))) | 0;
+  const previous = compare.guest;
+  compare.ground = key;
+  compare.guest = null;
+  try {
+    compare.guest = buildGuest(cfg, { materials, dem: demOverlay, ground: sampler, placement: placementOf(config, 'A'), previous, key: String(key), name: `Option ${compare.id}` });
+  } finally {
+    setActiveDem(mainDem());
+    applyFinishes(model.finish, materials);
+    previous?.dispose();
+  }
+  compare.objects = ownObjects(model.bridges);
+  compare.stale = [true, true];
+  scene.add(compare.guest.root);
+  compare.guest.each(m => m.lighting?.setOn(lightsOn(config.timeOfDay)));
+}
+// 0.10.0: construction phases (phases.mjs) of the bridge being edited. works = null outside of that view.
+let works = null, // { step, kit, guest, hidden }
+  phasesPanel = null;
+const worksShown = () => !!works?.kit && works.step < works.kit.last;
+const calm = () => frozen || matchMedia('(prefers-reduced-motion: reduce)').matches;
+function syncWorks() {
+  const existing = existingBridge(config),
+    main = model.bridges[0],
+    previous = works;
+  works = { step: previous.step, kit: null, guest: null, hidden: [] };
+  previous.kit?.dispose();
+  try {
+    // An existing bridge like the new one is cut from the model on screen.
+    let old = main.model;
+    if (config.phases.existing) {
+      const a = placementOf(config, 'A'),
+        sampler = demOverlay ? null : terrainSampler(model.finish);
+      works.guest = buildGuest(existing, {
+        materials,
+        dem: mainDem(),
+        ground: sampler && ((x, z) => sampler(...(a ? aToTwin(a, x, z) : [x, z]))),
+        previous: previous.guest,
+        key: JSON.stringify([config.twin, config.spans, config.elevation, config.approach]),
+        name: 'Existing bridge',
+      });
+      old = works.guest.bridges[0].model;
+    }
+    works.kit = buildWorks({ c: config, model: main.model, existing, old, materials });
+  } finally {
+    setActiveDem(mainDem());
+    applyFinishes(model.finish, materials);
+    previous.guest?.dispose();
+  }
+  if (!works.kit) return dropWorks();
+  works.step = Math.min(works.step, works.kit.last);
+  works.hidden = ownObjects([main]);
+  works.kit.show(works.step, false);
+  works.kit.setReveal($('reveal').checked);
+  scene.add(works.kit.root);
+}
+function dropWorks() {
+  works?.kit?.dispose();
+  works?.guest?.dispose();
+  works = null;
+  shadowDirty = needsRender = true;
+}
+// The works stand in for the bridge being edited while a picture is drawn.
+function withWorks(fn) {
+  const hidden = works.hidden.filter(o => o.visible);
+  works.kit.setGround(model.setting.visible);
+  for (const o of hidden) o.visible = false;
+  try {
+    fn();
+  } finally {
+    for (const o of hidden) o.visible = true;
+  }
+}
+const paintWorks = () => withWorks(() => renderer.render(scene, camera));
+async function setWorks(on, next = null) {
+  const before = model.siteContext;
+  if (on) {
+    stopDriving();
+    dropGuest();
+    if (view === 'section') fit('perspective'), showView('perspective');
+    works ??= { step: 0, kit: null, guest: null, hidden: [] };
+  } else dropWorks();
+  try {
+    if (on || before) await update(next ?? config, { noHistory: !next });
+  } catch (e) {
+    dropWorks();
+    notify(e.message, true);
+  }
+  optionsPanel.refresh();
+  phasesPanel.refresh();
+}
+function setWorksStep(step) {
+  if (!works?.kit) return;
+  works.step = Math.max(0, Math.min(works.kit.last, step));
+  works.kit.show(works.step, !calm());
+  shadowDirty = needsRender = true;
+}
+function dropGuest() {
+  if (!compare) return;
+  compare.guest?.dispose();
+  compare.shadow?.dispose();
+  compare.mirror?.dispose();
+  compare = null;
+  shadowDirty = needsRender = true;
+}
+// id: option shown on the right of the curtain; null: end of the comparison. The site is built again only when the two
+// options do not take the same ground.
+async function setComparing(id) {
+  const before = model.siteContext;
+  if (id === null) dropGuest();
+  else {
+    stopDriving();
+    dropWorks();
+    if (view === 'section') fit('perspective'), showView('perspective');
+    compare ??= { id, split: 0.5, guest: null, objects: [], shadow: null, stale: [true, true], mirror: null, turn: 0 };
+    compare.id = id;
+  }
+  try {
+    if (id !== null || before) await update(config, { noHistory: true });
+  } catch (e) {
+    dropGuest();
+    notify(e.message, true);
+  }
+  optionsPanel.refresh();
+  phasesPanel.refresh();
+}
+// Runs fn with one side only on screen: 0 = the option being edited, 1 = the other one.
+function withSide(side, fn) {
+  const { guest, objects } = compare,
+    hidden = (side ? objects : guest.objects).filter(o => o.visible);
+  guest.each(m => {
+    m.setting.visible = model.setting.visible;
+    m.deck.visible = m.haunches.visible = model.deck.visible;
+  });
+  for (const o of hidden) o.visible = false;
+  applyFinishes(side ? guest.finish : model.finish, materials);
+  try {
+    fn();
+  } finally {
+    for (const o of hidden) o.visible = true;
+    applyFinishes(model.finish, materials);
+  }
+}
+// The sun shadows of both sides are drawn when each side is painted, not by the reflection that comes first.
+function keepShadows() {
+  if (renderer.shadowMap.needsUpdate) compare.stale = [true, true];
+  renderer.shadowMap.needsUpdate = false;
+}
+function paintSides(target) {
+  const size = target ? new T.Vector2(target.width, target.height) : renderer.getDrawingBufferSize(new T.Vector2()),
+    cut = Math.round(size.x * compare.split),
+    ratio = renderer.getPixelRatio(),
+    shadow = scene.userData.lights.sun.shadow,
+    w = materials.water.userData.water;
+  keepShadows();
+  if (compare.shadow && compare.shadow.width !== shadow.mapSize.x) {
+    compare.shadow.dispose();
+    compare.shadow = null;
+    compare.stale[1] = true;
+  }
+  for (const side of [0, 1]) {
+    const x = side ? cut : 0,
+      width = side ? size.x - cut : cut;
+    if (width <= 0) continue;
+    if (target) {
+      target.scissor.set(x, 0, width, size.y);
+      target.scissorTest = true;
+      renderer.setRenderTarget(target);
+    } else {
+      renderer.setScissor(x / ratio, 0, width / ratio, size.y / ratio);
+      renderer.setScissorTest(true);
+    }
+    const own = shadow.map,
+      mirror = side ? compare.mirror : reflection;
+    if (side) shadow.map = compare.shadow;
+    if (mirror) {
+      w.reflection.value = mirror.texture;
+      w.reflectionMatrix.value.copy(mirror.matrix);
+    }
+    renderer.shadowMap.needsUpdate = compare.stale[side];
+    withSide(side, () => renderer.render(scene, camera));
+    compare.stale[side] = false;
+    if (side) {
+      compare.shadow = shadow.map;
+      shadow.map = own;
+    }
+  }
+  renderer.shadowMap.needsUpdate = false;
+  if (target) target.scissorTest = false;
+  else renderer.setScissorTest(false);
+}
+function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false, editKey = null, baseline = false, heavy = false } = {}) {
   stopDriving();
   const next = validate(raw),
-    started = performance.now(),
-    replacement = buildPair(next);
+    started = performance.now();
+  const compared = compare?.id;
+  if (compare) {
+    const ids = optionIds(next).filter(id => id !== activeOption(next));
+    if (compare.id === activeOption(next) && ids.includes(activeOption(config))) compare.id = activeOption(config);
+    if (!ids.length) dropGuest();
+    else if (!ids.includes(compare.id)) compare.id = ids[0];
+  }
+  let replacement;
+  try {
+    replacement = buildPair(next, heavy);
+  } catch (e) {
+    if (compare) compare.id = compared;
+    // Another bridge had already taken its parts from the model on screen: build that model again.
+    if (partsMoved && model) {
+      scene.remove(model.root);
+      disposeModel(model);
+      // the comparison and the phases hold objects of the model that is gone
+      dropGuest();
+      dropWorks();
+      scene.add((model = buildPair(config, true)).root);
+      applyReveal();
+      model.setting.visible = view !== 'elevation';
+      horizon.set(siteTerrain());
+      horizon.show(view === 'perspective');
+      optionsPanel?.refresh();
+      phasesPanel?.refresh();
+      needsRender = true;
+    }
+    throw e;
+  }
   if (model) {
     scene.remove(model.root);
     disposeModel(model);
   }
   // 0.7.0: the scene frame follows the bridge being edited. When that bridge changes (switch, undo, redo), the camera is
   // moved by the same transform, so the view stays on the same place of the site.
-  const moved = config.twin && next.twin && mainRole(config) !== mainRole(next) ? placementOf(config, mainRole(next)) : null;
-  if (moved && camera && controls) {
-    const t = moved;
+  // 0.10.0: also between options, one of which may be a single bridge.
+  const changed = mainRole(config) !== mainRole(next),
+    moved = changed ? placementOf(config, mainRole(next)) : null,
+    back = changed && !moved ? placementOf(next, mainRole(config)) : null;
+  if ((moved || back) && camera && controls) {
     for (const v of [camera.position, controls.target]) {
-      const [x, z] = aToTwin(t, v.x, v.z);
+      const [x, z] = moved ? aToTwin(moved, v.x, v.z) : twinToA(back, v.x, v.z);
       v.x = x;
       v.z = z;
     }
@@ -1301,8 +1643,25 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   config = next;
   model = replacement;
   scene.add(model.root);
+  if (compare)
+    try {
+      syncGuest();
+    } catch (e) {
+      dropGuest();
+      notify(`The comparison was closed: ${e.message}`, true);
+    }
+  if (works && !config.phases) dropWorks();
+  if (works)
+    try {
+      syncWorks();
+    } catch (e) {
+      dropWorks();
+      notify(`The construction phases were closed: ${e.message}`, true);
+    }
   applyReveal();
   model.setting.visible = view !== 'elevation';
+  horizon.set(siteTerrain());
+  horizon.show(view === 'perspective');
   // The sky dome is the backdrop and the reflected sky; clouds are optional.
   sky.mesh.visible = true;
   sky.setClouds(config.skyMode === 'clouds' || config.weather === 'rain' || config.weather === 'snow');
@@ -1336,6 +1695,8 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     syncWaterFields();
   }
   twinPanel?.refresh();
+  optionsPanel?.refresh();
+  phasesPanel?.refresh();
   if (view === 'section') renderSection();
   const L = totalLength(config);
   $('length').innerHTML = `${L.toFixed(1)} <small>m</small>`;
@@ -1353,8 +1714,8 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   syncTimePlay();
   $('sceneSubtitle').textContent =
     `${config.spans.length} ${config.spans.length === 1 ? 'span' : 'spans'} · ${
-      { frame: 'Rigid frame · ', strutted: 'Strutted frame · ', arch: config.archType === 'tied' ? 'Tied ' + config.archMaterial + ' arch · ' : config.archMaterial[0].toUpperCase() + config.archMaterial.slice(1) + ' deck arch · ' }[config.structureSystem] ?? ''
-    }${config.material === 'slab' ? 'Solid concrete slab' : config.material === 'psbox' ? 'Prestressed box girder' : config.material === 'concrete' ? 'NEBT ' + config.depth * 1000 : config.material === 'box' ? 'Steel box girders' : config.structureSystem === 'truss' ? `Steel ${config.trussType} truss` : 'Steel plate girders'} · ${config.trafficMode === 'cyclists' ? 'cycling · ' : ''}${config.environment}`;
+      { frame: 'Rigid frame · ', buried: 'Buried frame · ', cable: 'Cable-stayed · ', strutted: 'Strutted frame · ', arch: config.archType === 'tied' ? 'Tied ' + config.archMaterial + ' arch · ' : config.archMaterial[0].toUpperCase() + config.archMaterial.slice(1) + ' deck arch · ' }[config.structureSystem] ?? ''
+    }${config.material === 'slab' ? 'Solid concrete slab' : config.material === 'psbox' ? 'Prestressed box girder' : config.material === 'tbeam' ? 'Concrete T-beams' : config.material === 'concrete' ? 'NEBT ' + config.depth * 1000 : config.material === 'box' ? 'Steel box girders' : config.structureSystem === 'truss' ? `Steel ${config.trussType} truss` : config.deckType === 'timber' ? 'Steel girders, timber deck' : 'Steel plate girders'} · ${config.trafficMode === 'cyclists' ? 'cycling · ' : ''}${config.environment}`;
   if (resetCamera) fit(view);
   needsRender = true;
   const updateMs = performance.now() - started;
@@ -1374,6 +1735,12 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     },
     update: raw => update(raw, { refresh: true }),
     sketchy: () => startGame(),
+    compare: id => setComparing(id ?? null), // 0.10.0
+    phases: async step => {
+      if (step === null || !works) await setWorks(step !== null);
+      if (step !== null) setWorksStep(step), phasesPanel.refresh();
+      return works?.kit && { step: works.step, last: works.kit.last, ...works.kit.text(works.step) };
+    },
     // 0.6.8 test hooks for the imported terrain: place a packet without the dialog, read the state, remove it.
     importDem: (packet, placement) => importDem(packet, placement),
     // 0.9.0: open a complete project object (QA scripts).
@@ -1386,6 +1753,7 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
     getStats: () => ({
       triangles,
       updateMs,
+      reusedParts: model.reused,
       frameMs,
       reflectionMs,
       geometries: renderer.info.memory.geometries,
@@ -1419,6 +1787,8 @@ function applyReveal() {
   // Only the poles, heads and glows are hidden: hiding the lamp PointLights would change the light count and
   // recompile every material (about 2 s on an integrated GPU) at each toggle.
   model.lighting?.setHidden(hide);
+  compare?.guest?.each(m => m.lighting?.setHidden(hide));
+  works?.kit?.setReveal(hide);
 }
 function syncTimePlay() {
   const on = config.timeFlow;
@@ -1436,6 +1806,10 @@ function updateHeading() {
         ? 'Arch bridge'
         : config.structureSystem === 'frame'
           ? 'Rigid frame bridge'
+          : config.structureSystem === 'buried'
+          ? 'Buried frame'
+          : config.structureSystem === 'cable'
+          ? 'Cable-stayed bridge'
           : config.structureSystem === 'strutted'
             ? 'Strutted frame bridge'
             : config.curved
@@ -1458,6 +1832,7 @@ function fit(mode = 'perspective') {
     return;
   }
   model.setting.visible = mode !== 'elevation';
+  horizon.show(mode === 'perspective'); // 0.10.0: a backdrop, not part of the drawings
   shadowDirty = true;
   view = mode;
   camera = mode === 'perspective' ? perspectiveCamera : orthoCamera;
@@ -1564,6 +1939,10 @@ function startDriving() {
     stopDriving();
     return;
   }
+  dropGuest();
+  dropWorks();
+  optionsPanel.refresh();
+  phasesPanel.refresh();
   const saved = captureCamera();
   fit('perspective');
   controls.autoRotate = false;
@@ -1678,7 +2057,8 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 // One mirrored pass at reduced resolution; the meadow and the water itself are left out of it.
-function renderReflection() {
+// 0.10.0: while two options are compared, `half` refreshes one side per call, in turn.
+function renderReflection(half = false) {
   const w = materials.water.userData.water;
   w.reflectionStrength.value = 0;
   if (!model.waters.length || !model.setting.visible || tier().reflection <= 0) return;
@@ -1687,9 +2067,25 @@ function renderReflection() {
       ...model.waters,
       ...model.setting.children.filter(o => o.name === 'Meadow blades' || o.name === 'Meadow flowers'),
       ...weather.objects,
+      ...horizon.waters,
     ];
-  const level = model.waters[0].userData.level;
-  if (!reflection.render(renderer, scene, camera, level, { hidden, shown: [sky.mesh] })) return;
+  const level = model.waters[0].userData.level,
+    reflect = mirror => mirror.render(renderer, scene, camera, level, { hidden, shown: [sky.mesh] });
+  if (compare?.guest) {
+    keepShadows();
+    compare.mirror ??= createPlanarReflection();
+    compare.mirror.setScale(tier().reflection);
+    const turn = half && compare.mirrored ? [(compare.turn ^= 1)] : [0, 1];
+    let done = true;
+    for (const side of turn) withSide(side, () => (done = reflect(side ? compare.mirror : reflection)));
+    if (!done) return;
+    compare.mirrored = true;
+  } else {
+    let done = true;
+    if (worksShown()) withWorks(() => (done = reflect(reflection)));
+    else done = reflect(reflection);
+    if (!done) return;
+  }
   w.reflection.value = reflection.texture;
   w.reflectionMatrix.value.copy(reflection.matrix);
   w.reflectionStrength.value = config.waterStyle === 'glossy' ? 1 : 0.9;
@@ -1742,6 +2138,7 @@ async function boot() {
   sun.shadow.normalBias = 0.04;
   sun.shadow.bias = -0.00015;
   scene.add(sun);
+  nearShadow = createNearShadow(scene, sun);
   const fill = new T.DirectionalLight(0xd4eaff, 1.15);
   fill.position.set(50, 35, -45);
   scene.add(fill);
@@ -1763,6 +2160,7 @@ async function boot() {
   controls.maxPolarAngle = Math.PI * 0.5;
   controls._customWheelEvent = normalizedWheel;
   materials = makeMaterials(() => (needsRender = true));
+  horizon = createHorizon(scene, materials);
   // 0.6.8: the imported terrain of the previous session comes back with the page (IndexedDB), if the user kept one.
   try {
     const saved = await loadOverlay();
@@ -1844,6 +2242,7 @@ async function boot() {
     if (document.hidden) return;
     if (frozen) {
       if (needsRender) {
+        scene.userData.lights.sun.shadow.autoUpdate = true;
         renderer.shadowMap.needsUpdate = true;
         renderReflection();
         draw();
@@ -1882,6 +2281,9 @@ async function boot() {
       shadowDirty = true;
     }
     if (moving) animateTraffic(model, dt);
+    if (moving) compare?.guest?.each(m => animateTraffic(m, dt));
+    if (moving && worksShown()) animateTraffic({ config, vehicles: works.kit.vehicles(works.step) }, dt);
+    if (works?.kit?.move(dt)) shadowSoft = needsRender = true;
     const flowing = model.waters.length > 0;
     if (flowing) {
       flowTime += dt;
@@ -1930,15 +2332,26 @@ async function boot() {
     if ((needsRender || animated) && due) {
       if (shadowSoft && time - shadowAt > 500) shadowDirty = true;
       if (shadowFlow && time - shadowAt > 2000) shadowDirty = true;
-      if (shadowDirty && scene.userData.lights.sun.shadow.intensity > 0) {
+      const { shadow } = scene.userData.lights.sun,
+        renewed = shadowDirty && shadow.intensity > 0;
+      if (renewed) {
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = shadowSoft = shadowFlow = false;
         shadowAt = time;
       }
+      // 0.10.0: the near map alone is drawn when only the view moved.
+      shadow.autoUpdate = true;
+      // Not while two options are compared: each side has its own site map, and one near map would serve both.
+      const nearOn = view === 'perspective' && tier().shadow >= 4096 && !compare?.guest;
+      if (nearShadow.frame(camera, controls.target, scene.userData.radius ?? 120, time, { on: nearOn, renewed, forward: driving || !!game }) && !renewed) {
+        shadow.autoUpdate = false;
+        shadow.needsUpdate = false;
+        renderer.shadowMap.needsUpdate = true;
+      }
       const start = performance.now(),
         timing = $('perf-hud').hidden ? null : beginGpuTimer();
       renderer.info.reset();
-      if (game ? frameCount % 3 === 0 : cameraMoved || frameCount % 2 === 0 || !reflection.texture) renderReflection();
+      if (game ? frameCount % 3 === 0 : cameraMoved || frameCount % 2 === 0 || !reflection.texture) renderReflection(true);
       renderElevationDims();
       draw();
       timing?.end();
@@ -2042,6 +2455,10 @@ async function startGame() {
   if (game || gameSaved || !model) return;
   if ($('about').open) $('about').close();
   stopDriving(false);
+  dropGuest();
+  dropWorks();
+  optionsPanel?.refresh();
+  phasesPanel?.refresh();
   if (fly) {
     fly = null;
     controls.enabled = true;
@@ -2185,6 +2602,8 @@ form.addEventListener('change', async e => {
       if (e.target.dataset.span !== undefined) {
         const index = Number(e.target.dataset.span),
           key = e.target.dataset.key;
+        // 0.10.0: a short bridge cannot keep the crest of a long one.
+        if (key === 'length' && raw.profile === 'crest') raw.rise = Math.min(raw.rise, Math.floor(3 * totalLength(raw)) / 100);
         if (key === 'clearance') setClearance(raw, index, numValue(e.target));
         if (raw.spans[index].obstacle === 'water') {
           let a = index,
@@ -2216,6 +2635,35 @@ form.addEventListener('change', async e => {
         raw.width = Math.max(raw.width, 7);
       }
       if (e.target.name === 'structureSystem' && raw.structureSystem === 'strutted') raw.variableDepth = true;
+      // 0.10.0: a slab for the span of a buried frame; long spans and a high deck for a cable-stayed bridge.
+      if (e.target.name === 'structureSystem' && raw.structureSystem === 'buried') {
+        raw.slabDepth = Math.max(0.4, Math.min(1.5, Number((longest / 16).toFixed(1))));
+        raw.elevation = Math.max(raw.elevation, Math.max(...raw.spans.map(span => span.elevation)) + raw.fillDepth + raw.slabDepth + 2.5);
+      }
+      if (e.target.name === 'structureSystem' && raw.structureSystem === 'cable' && longest < 60) {
+        const old = raw.spans,
+          middle = old[Math.floor(old.length / 2)];
+        raw.spans = [70, 160, 70].map((length, k) => {
+          const span = { ...(k === 1 ? middle : k ? old.at(-1) : old[0]), length };
+          if (span.obstacle === 'water') Object.assign(span, { obstacle: k === 1 ? 'water' : 'land', width: k === 1 ? 120 : 20 });
+          return span;
+        });
+        raw.elevation = Math.max(raw.elevation, 16);
+        raw.sceneWidth = Math.max(raw.sceneWidth, 300);
+        raw.depth = Math.max(raw.depth, 1.8);
+      }
+      if (e.target.name === 'deckType') {
+        for (const key of ['leftRailing', 'rightRailing'])
+          if (raw.deckType === 'timber') raw[key] = 'timber';
+          else if (raw[key] === 'timber') raw[key] = '201';
+        raw.crossfall = raw.deckType === 'timber' ? 'flat' : 'crown';
+      }
+      if (e.target.name === 'material' && raw.material === 'tbeam') {
+        raw.depth = Math.max(0.6, Math.min(2.2, Math.round((longest / 15) * 20) / 20));
+        raw.overhang = Math.min(1.1, raw.width / 4);
+        raw.girders = Math.max(2, Math.round((raw.width - 2 * raw.overhang) / 2.3) + 1);
+        raw.pierDepth = Math.max(raw.pierDepth, raw.depth);
+      }
       // 0.6.6: a truss is a footbridge: open it with sensible proportions; each truss type has its own height.
       if (e.target.name === 'structureSystem' && raw.structureSystem === 'truss') {
         raw.width = Math.min(Math.max(raw.width, 3.5), 6);
@@ -2223,7 +2671,7 @@ form.addEventListener('change', async e => {
       }
       if (e.target.name === 'trussType') raw.trussHeight = raw.trussType === 'pony' ? 1.8 : 4.2;
       // Leaving the concrete box: back to a regular girder layout.
-      if (e.target.name === 'material' && config.material === 'psbox' && ['concrete', 'steel'].includes(raw.material)) {
+      if (e.target.name === 'material' && ['psbox', 'tbeam'].includes(config.material) && ['concrete', 'steel'].includes(raw.material)) {
         raw.overhang = 1.2;
         raw.girders = Math.max(3, Math.round((raw.width - 2.4) / (raw.material === 'concrete' ? 2.6 : 2.8)) + 1);
         raw.depth = raw.material === 'concrete' ? 1.4 : Math.min(raw.depth, 2.4);
@@ -2284,7 +2732,8 @@ $('reset').onclick = () => selectPreset(presets[0].id);
 async function selectPreset(id) {
   const preset = presets.find(p => p.id === id);
   if (!preset) return;
-  await update(makePreset(id), { refresh: true, heavy: true, baseline: true });
+  // 0.10.0: with several options, a concept fills the one being edited.
+  await update({ ...makePreset(id), options: config.options }, { refresh: true, heavy: true, baseline: !config.options });
   fit('perspective');
   restoreCamera(preset.camera);
   $('preset').value = id;
@@ -2353,12 +2802,16 @@ $('variantName').addEventListener('input', () => {
     .value.replace(/[\u0000-\u001f]/g, '')
     .slice(0, 60);
   updateHeading();
+  optionsPanel.refresh();
+  phasesPanel.refresh();
   hist.track({ key: 'variantName' });
 });
 $('variantName').addEventListener('change', () => {
   config.name = config.name.trim();
   $('variantName').value = config.name;
   updateHeading();
+  optionsPanel.refresh();
+  phasesPanel.refresh();
   hist.track({ key: 'variantName' });
 });
 $('load').onclick = () => $('file').click();
@@ -2366,10 +2819,10 @@ $('file').onchange = async () => {
   try {
     const file = $('file').files[0];
     if (!file) return;
-    if (/\.bs3dproject$/i.test(file.name) || file.size > 24000) {
+    if (/\.bs3dproject$/i.test(file.name) || file.size > 400000) {
       if (file.size > 200 * 1048576) throw Error('This project is larger than 200 MB.');
       const project = JSON.parse(await file.text());
-      if (project?.format !== 'bs3d-project') throw Error('Choose a BridgeSketch 3D configuration smaller than 24 KB, or a .bs3dproject file.');
+      if (project?.format !== 'bs3d-project') throw Error('Choose a BridgeSketch 3D configuration smaller than 400 KB, or a .bs3dproject file.');
       await openProject(project);
       return;
     }
@@ -2393,7 +2846,7 @@ $('share').onclick = async () => {
   history.replaceState(null, '', url);
   try {
     await navigator.clipboard.writeText(url.href);
-    notify('Link copied. It includes the bridge and camera view.');
+    notify(config.options ? `Link copied. It carries option ${activeOption(config)} only and the camera view: save the file to keep every option.` : 'Link copied. It includes the bridge and camera view.');
   } catch {
     notify('Copy this link to share the bridge and camera view.');
     clearTimeout(messageTimer);
@@ -2408,6 +2861,25 @@ $('share').onclick = async () => {
     field.select();
   }
 };
+// 0.10.0: the curtain and the names of both options on a snapshot of the comparison.
+function drawCurtain(ctx, { width, height }) {
+  const x = width * compare.split,
+    size = Math.round(height / 38),
+    pad = size * 0.6;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x - size / 12, 0, size / 6, height);
+  ctx.font = `600 ${size}px "Segoe UI", Arial, sans-serif`;
+  ctx.textBaseline = 'middle';
+  for (const [side, id] of [[-1, activeOption(config)], [1, compare.id]]) {
+    const text = `${id} · ${optionName(config, id)}`,
+      w = ctx.measureText(text).width + 2 * pad,
+      left = side < 0 ? x - w - pad : x + pad;
+    ctx.fillStyle = '#102d41e6';
+    ctx.fillRect(left, height - 3.4 * size, w, 2 * size);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, left + pad, height - 2.4 * size);
+  }
+}
 $('image').onclick = async () => {
   if (view === 'section') {
     download(
@@ -2438,6 +2910,7 @@ $('image').onclick = async () => {
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
+    sun.shadow.autoUpdate = true;
     renderer.shadowMap.needsUpdate = true;
     grassUniforms.grassNear.value = 120;
     grassUniforms.grassFar.value = 400;
@@ -2481,6 +2954,7 @@ $('image').onclick = async () => {
       ctx.fillStyle = v;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    if (compare?.guest) drawCurtain(ctx, canvas);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (blob) {
       download(blob, fileBase() + '.png');
@@ -2616,8 +3090,17 @@ $('export-glb').onclick = async () => {
     const { GLTFExporter } = await import('../vendor/GLTFExporter.js');
     // 0.8.0: with several bridges, the bridge being edited only (at the origin of the scene; A carries the site).
     const own = config.twin ? model.root.children.find(o => o.name === `Bridge ${mainRole(config)}`) : model.root,
-      copy = own.clone(true),
-      [deck, structure, setting] = copy.children;
+      carrier = siteTerrain(),
+      backdrop = carrier?.userData.horizon;
+    // clone() and the exporter copy userData as JSON: leave out the country around the site, which is not part of the model.
+    if (carrier) delete carrier.userData.horizon;
+    let copy;
+    try {
+      copy = own.clone(true);
+    } finally {
+      if (carrier) carrier.userData.horizon = backdrop;
+    }
+    const [deck, structure, setting] = copy.children;
     deck.visible = true;
     const haunches = structure.children.find(o => o.name === 'Concrete deck haunches');
     if (haunches) haunches.visible = true;
@@ -2944,6 +3427,31 @@ async function switchBridge(role) {
 }
 twinPanel = createTwinPanel({ $, getConfig: () => config, getOverlay: () => demOverlay, update, notify, switchBridge });
 twinPanel.refresh();
+optionsPanel = createOptions({
+  $,
+  getConfig: () => config,
+  update,
+  notify,
+  comparing: () => compare,
+  setComparing,
+  setSplit: split => {
+    compare.split = split;
+    needsRender = true;
+  },
+  volumes: () => {
+    try {
+      return [model, compare.guest].map(({ bridges }, side) =>
+        bridges.map(b => volumes(b, materials, side ? compare.ground : 0)).reduce((a, b) => ({ concrete: a.concrete + b.concrete, steel: a.steel + b.steel })),
+      );
+    } finally {
+      setActiveDem(mainDem());
+      applyFinishes(model.finish, materials);
+    }
+  },
+});
+optionsPanel.refresh();
+phasesPanel = createPhases({ $, getConfig: () => config, update, notify, works: () => works, setWorks, setStep: setWorksStep });
+phasesPanel.refresh();
 // QuickerAtlas can also open this page with #terrain-import and wait for { type: 'bs3d-ready' } before sending.
 const terrainHash = location.hash === '#terrain-import';
 if (terrainHash) {

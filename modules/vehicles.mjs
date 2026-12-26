@@ -5,8 +5,13 @@ import { VEHICLE_BUILDERS, VEHICLE_SPECS, buildTractor } from './car-models.mjs'
 // 0.6.6: procedural vehicles with realistic proportions (car-models.mjs) replace the Kenney Car Kit meshes.
 export const vehicleKinds = Object.freeze(['sedan', 'suv', 'hatchback', 'pickup', 'van', 'truck', 'semi', 'double']);
 // Four of each ordinary vehicle for every road train.
-export function trafficKind(index) {
+export function trafficKind(index, share = 31) {
   const slot = Math.abs(Math.trunc(index)) % 29;
+  // 0.10.0: chosen share of trucks (31 % = the table below, as before). The digits of the index choose the vehicle.
+  if (share !== 31) {
+    const heavy = (((Math.abs(Math.trunc(index)) * 61) % 100) + 0.5) < share;
+    return heavy ? ['truck', 'semi', 'semi', 'truck', 'semi', 'double'][slot % 6] : vehicleKinds[slot % 5];
+  }
   return slot === 28 ? 'double' : vehicleKinds[slot % (vehicleKinds.length - 1)];
 }
 const surface = (color, roughness = 0.5, metalness = 0) => new T.MeshStandardMaterial({ color, roughness, metalness });
@@ -50,8 +55,75 @@ finishes.taillamp.emissive.set('#a52310');
 finishes.taillamp.emissiveIntensity = LAMPS.tail; // brake/tail lenses keep a faint glow by day
 // Night driving (0.6.0): headlamps and tail lamps glow after dusk (emissive only: no extra lights or passes).
 export function setVehicleLights(level) {
+  bodyLights.head.value = LAMPS.head + 3.2 * level;
+  bodyLights.tail.value = LAMPS.tail + 2.25 * level;
   finishes.headlamp.emissiveIntensity = LAMPS.head + 3.2 * level;
   finishes.taillamp.emissiveIntensity = LAMPS.tail + 2.25 * level;
+}
+
+// 0.10.0: a finished vehicle is one mesh instead of a dozen (one per material): colour, roughness, metalness and clear
+// coat become vertex attributes of a single material, so moving traffic costs a sixth of the draw calls.
+const bodyLights = { head: { value: LAMPS.head }, tail: { value: LAMPS.tail } };
+let body = null;
+function bodyMaterial() {
+  if (body) return body;
+  body = new T.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.4, metalness: 0.1, clearcoat: 0.85, clearcoatRoughness: 0.07 });
+  body.name = 'Vehicle body';
+  body.customProgramCacheKey = () => 'bridgesketch-vehicle-0100';
+  body.onBeforeCompile = shader => {
+    rolling(shader);
+    shader.uniforms.headGlow = bodyLights.head;
+    shader.uniforms.tailGlow = bodyLights.tail;
+    // finish = roughness, metalness, clear coat, lamp (1 head, 2 tail)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish=finish;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vFinish;uniform float headGlow,tailGlow;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=vFinish.x;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=vFinish.y;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if(vFinish.w>1.5)totalEmissiveRadiance+=vec3(.3763,.0168,.0052)*tailGlow;
+        else if(vFinish.w>.5)totalEmissiveRadiance+=vec3(1.,.7379,.3372)*headGlow;`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat*=vFinish.z;');
+  };
+  return body;
+}
+export function mergeVehicle(group) {
+  group.updateMatrixWorld(true);
+  const parts = group.children.filter(o => o.isMesh && !o.isInstancedMesh && !o.material.transparent && !o.material.map);
+  if (parts.length < 2) return;
+  const geometries = parts.map(o => {
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(),
+      n = g.attributes.position.count,
+      m = o.material,
+      color = new Float32Array(n * 3),
+      finish = new Float32Array(n * 4),
+      lamp = m === finishes.headlamp ? 1 : m === finishes.taillamp ? 2 : 0;
+    g.applyMatrix4(o.matrix);
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'wheel'].includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.wheel) g.setAttribute('wheel', new T.BufferAttribute(new Float32Array(n * 4), 4));
+    for (let i = 0; i < n; i++) {
+      color.set([m.color.r, m.color.g, m.color.b], i * 3);
+      finish.set([m.roughness, m.metalness, m.clearcoat ? 1 : 0, lamp], i * 4);
+    }
+    g.setAttribute('color', new T.BufferAttribute(color, 3));
+    g.setAttribute('finish', new T.BufferAttribute(finish, 4));
+    g.clearGroups();
+    return g;
+  });
+  const geometry = mergeGeometries(geometries, false);
+  geometries.forEach(g => g.dispose());
+  if (!geometry) return;
+  for (const o of parts) {
+    group.remove(o);
+    if (!o.userData.sharedGeometry) o.geometry.dispose();
+  }
+  const mesh = new T.Mesh(geometry, bodyMaterial());
+  mesh.name = `${group.name} body`;
+  mesh.castShadow = mesh.receiveShadow = true;
+  group.add(mesh);
 }
 
 // ---- Paint palettes (0.7.0) ------------------------------------------------------------------------------------

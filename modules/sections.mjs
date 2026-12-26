@@ -1,6 +1,6 @@
 // BridgeSketch 3D · Cross-sections and generic solids: swept sections, chamfers, skew-plane plates, walls.
 import * as T from 'three';
-import { ABUTMENT_SEAT, crossAt, crossfallSection, frame, profile, stations, supportStation, girderTop, girderDepth, hasGussets, gussetBreaks } from './geometry.mjs';
+import { ABUTMENT_SEAT, crossAt, crossfallSection, frame, profile, stations, supportStation, girderTop, girderDepth, hasGussets, gussetBreaks, isBuried } from './geometry.mjs';
 
 // NEBT nominal metric geometry: top 1200, bottom 810, web 180 mm.
 // ponytail: small fillets are sampled curves for viewing; shop-detail accuracy needs the owner's exact drawing revision.
@@ -34,6 +34,21 @@ export function nebtSection(h) {
   return p.map(v => [v.x, v.y]);
 }
 
+// 0.10.0: cast-in-place T-beam under the slab: rectangular web with 150 mm fillets, 20 mm into the slab.
+export const tbeamWeb = h => (h > 1.2 ? 0.5 : 0.4);
+export function tbeamSection(h) {
+  const w = tbeamWeb(h) / 2;
+  return [
+    [-w - 0.15, 0.02],
+    [w + 0.15, 0.02],
+    [w + 0.15, 0],
+    [w, -0.15],
+    [w, -h],
+    [-w, -h],
+    [-w, -0.15],
+    [-w - 0.15, 0],
+  ];
+}
 export function steelSection(h, w) {
   return [
     [-0.25, 0],
@@ -598,7 +613,7 @@ export function profiledSupportWall(parent, mat, c, station, u0, u1, thickness, 
 }
 
 export function soffitAt(c, i, s, u = 0) {
-  return girderTop(c, i, s, u) + crossAt(c, u) - girderDepth(c, s, u);
+  return girderTop(c, i, s, u) + (isBuried(c) ? 0 : crossAt(c, u)) - girderDepth(c, s, u);
 }
 
 // Plate in the skewed support plane between u0 and u1 whose top and bottom follow the deck crossfall

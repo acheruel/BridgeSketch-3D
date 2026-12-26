@@ -26,17 +26,17 @@ export const REACH = 2000;
 // One scene for every bridge: site, sky, light, weather, rendering and traffic display.
 export const SCENE_KEYS = ['version', 'environment', 'terrainMode', 'terrainShape', 'sceneWidth', 'background', 'timeOfDay', 'timeFlow',
   'seed', 'forestDensity', 'groundGrass', 'mist', 'waterStyle', 'skyMode', 'skyModel', 'renderQuality', 'fog', 'weather', 'bloom', 'birds', 'showTraffic', 'movingTraffic',
-  'trainStyle', 'twin'];
+  'trainStyle', 'twin', 'options'];
 const pick = (c, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(c, k)).map(k => [k, structuredClone(c[k])]));
 export const bridgeKeys = () => Object.keys(defaults).filter(k => !SCENE_KEYS.includes(k));
 export const bridgeOf = c => pick(c, bridgeKeys());
-const sceneOf = c => pick(c, SCENE_KEYS.filter(k => k !== 'twin'));
+const sceneOf = c => pick(c, SCENE_KEYS.filter(k => k !== 'twin' && k !== 'options'));
 
 // The 0.6.9 twin: own width, spans, deck type, skew, grade and elevation; the rest followed A.
 function legacyBridge(t, c) {
   const bridge = { ...bridgeOf(c), name: `${c.name || 'Bridge'} · B`.slice(0, 60) };
   if (Array.isArray(t.spans) && t.spans.length)
-    bridge.spans = t.spans.slice(0, 8).map((length, i) => ({ ...(c.spans[i] ?? c.spans.at(-1)), length: num(length, 10, 150, 25) }));
+    bridge.spans = t.spans.slice(0, 8).map((length, i) => ({ ...(c.spans[i] ?? c.spans.at(-1)), length: num(length, 3, 150, 25) }));
   for (const k of ['width', 'material', 'skew', 'grade', 'elevation']) if (t[k] !== undefined) bridge[k] = t[k];
   if (t.grade !== undefined && t.grade !== c.grade) bridge.profile = 'constant';
   if (bridge.width < c.width) delete bridge.laneCount;
@@ -94,7 +94,7 @@ export function otherConfig(c, role) {
   return o ? validate({ ...o.bridge, ...sceneOf(c), twin: null }) : null;
 }
 // Full configuration of any bridge of the group.
-export const bridgeConfig = (c, role) => (role === mainRole(c) ? validate({ ...c, twin: null }) : otherConfig(c, role));
+export const bridgeConfig = (c, role) => (role === mainRole(c) ? validate({ ...c, twin: null, options: null }) : otherConfig(c, role));
 // Placement of a bridge in the frame of the main bridge (null for the main bridge itself).
 export const placementOf = (c, role) => {
   const o = others(c).find(q => q.role === role);
@@ -135,6 +135,7 @@ export function switchTo(c, role) {
   const p = placementOf(c, role);
   return validate({
     ...otherConfig(c, role),
+    options: c.options ?? null, // 0.10.0
     twin: {
       main: role,
       others: [

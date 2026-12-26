@@ -77,6 +77,15 @@ class StepWriter {
 // [pattern, IFC class, predefined type per schema (2x3 / 4 / 4.3), part: 'super' (superstructure) or 'sub']
 const PROXY = [null, 'ELEMENT', 'ELEMENT'];
 const RULES = [
+  // 0.10.0: timber decks, buried frames, cable-stayed bridges.
+  [/^Timber (deck planks|running strips|nailing strips)/, 'IfcSlab', ['FLOOR', 'FLOOR', 'FLOOR'], 'super'],
+  [/^Headwall/, 'IfcWall', [null, 'SOLIDWALL', 'RETAININGWALL'], 'sub'],
+  [/^Stay cable/, 'IfcMember', [null, 'MEMBER', 'STAY_CABLE'], 'super'],
+  [/^Stay anchorage/, 'IfcBuildingElementProxy', PROXY, 'super'],
+  [/^Stay edge beam/, 'IfcBeam', [null, 'BEAM', 'BEAM'], 'super'],
+  [/^Pylon cross-beam/, 'IfcBeam', [null, 'BEAM', 'BEAM'], 'sub'],
+  [/^Pylon footing/, 'IfcFooting', ['PAD_FOOTING', 'PAD_FOOTING', 'PAD_FOOTING'], 'sub'],
+  [/^Pylon/, 'IfcColumn', [null, 'COLUMN', 'PIERSTEM'], 'sub'],
   [/^Road marking/, 'IfcBuildingElementProxy', PROXY, 'super'],
   [/^Wheel curb/, 'IfcBuildingElementProxy', PROXY, 'super'],
   [/^Slope protection/, 'IfcBuildingElementProxy', PROXY, 'sub'],
@@ -124,6 +133,7 @@ const MATERIAL_INFO = {
   concrete: { name: 'Concrete', colour: '#a5a397' },
   edge: { name: 'Concrete', colour: '#aaa99e' },
   asphalt: { name: 'Asphalt', colour: '#30363a' },
+  timber: { name: 'Timber', colour: '#a98a63' },
   steel: { name: 'Structural steel', colour: '#64707a' },
   steelFascia: { name: 'Structural steel', colour: '#64707a' },
   railing: { name: 'Galvanised steel', colour: '#9ba6a6' },
@@ -530,10 +540,10 @@ export function exportIfc(c, model, materials, options = {}) {
   aggregate(project, [site]);
   const facilityPlacement = placement(sitePlacement);
   const containers = {};
-  const systemName = { girder: 'Girder bridge', frame: 'Rigid frame', strutted: 'Strutted frame', arch: 'Arch bridge', truss: 'Truss footbridge' }[c.structureSystem] ?? 'Bridge';
+  const systemName = { girder: 'Girder bridge', frame: 'Rigid frame', buried: 'Buried frame', cable: 'Cable-stayed bridge', strutted: 'Strutted frame', arch: 'Arch bridge', truss: 'Truss footbridge' }[c.structureSystem] ?? 'Bridge';
   let facility;
   if (ifc43) {
-    const kind = { girder: 'GIRDER', frame: 'FRAMEWORK', strutted: 'FRAMEWORK', arch: 'ARCHED', truss: 'TRUSS' }[c.structureSystem] ?? 'NOTDEFINED';
+    const kind = { girder: 'GIRDER', frame: 'FRAMEWORK', buried: 'CULVERT', cable: 'CABLE_STAYED', strutted: 'FRAMEWORK', arch: 'ARCHED', truss: 'TRUSS' }[c.structureSystem] ?? 'NOTDEFINED';
     facility = w.add('IFCBRIDGE', S(guid()), oh, S(title), S(systemName), $, facilityPlacement, $, $, enumv('ELEMENT'), enumv(kind));
     aggregate(site, [facility]);
     const part = (name, type, usage = 'LONGITUDINAL') => {

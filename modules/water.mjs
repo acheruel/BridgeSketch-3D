@@ -29,7 +29,7 @@ export function makeWaterMaterial() {
   material.userData.flowTime = u.flowTime;
   material.userData.water = u;
   material.userData.sunGlow = { value: 0 };
-  material.customProgramCacheKey = () => 'bridgesketch-river-064';
+  material.customProgramCacheKey = () => 'bridgesketch-river-0100';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
@@ -102,13 +102,23 @@ if(reflectionStrength>0.){
 radiance*=1.35;
 #endif`,
       )
+      // 0.10.0: the sun on the water keeps its ripples: the highlight (a hundred times the brightness of the scene in the
+      // mirror direction) is rolled off instead of clipped to a white patch.
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+{
+  vec3 hot=reflectedLight.directSpecular;float peak=max(hot.r,max(hot.g,hot.b));
+  if(peak>0.)reflectedLight.directSpecular=hot/peak*.62*(1.-exp(-peak*.05))*mix(.75,1.,waterFade);
+}`,
+      )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 {
   vec3 V=normalize(cameraPosition-vWaterWorld);vec3 L=normalize(sunDirection);
   // Glints widen and dim with distance, as the filtered roughness grows.
-  vec3 R=reflect(-L,waterWorldNormal);float rv=max(dot(R,V),0.),spark=pow(rv,mix(180.,1100.,waterFade))*mix(.45,1.5,waterFade)+pow(rv,60.)*.07;
+  vec3 R=reflect(-L,waterWorldNormal);float rv=max(dot(R,V),0.),spark=pow(rv,mix(260.,1600.,waterFade))*mix(.35,1.1,waterFade)+pow(rv,60.)*.05;
   float scatter=pow(max(dot(V,-L)*.5+.5,0.),4.)*(1.-waterDepthMix*.5);
   totalEmissiveRadiance+=sunColor*(spark*glint*(1.-foam)+waterBody*scatter*.25*max(L.y,0.));
 }`,

@@ -3,7 +3,8 @@
 // placement } to the app. The imported terrain is a session overlay: IndexedDB keeps it across reloads, the shared link
 // and the saved .json know nothing about it.
 import { frame, profile, totalLength } from './geometry.mjs';
-import { siteBridge, siteParameters } from './site-config.mjs';
+import { siteProposal, siteParameters } from './site-config.mjs';
+import { others, twinPlacement } from './twin.mjs';
 import { createZoneEditor, zoneNames, ZONE_TYPES } from './zone-editor.mjs';
 import {
   autoPlacement,
@@ -170,6 +171,24 @@ export function createDemImport({ $, getConfig, getOverlay, apply, remove, notif
     for(const k of configKeys) $('dem-'+k).value=k==='spans'?c.spans.map(s=>s.length).join(' ; '):c[k];
     const axis=pending.packet.bridge?.axis, length=axis?Math.hypot(axis[1][0]-axis[0][0],axis[1][1]-axis[0][1]):null;
     $('dem-length-check').textContent=`Bridge: ${totalLength(c).toFixed(1)} m`+(length===null?' · no proposed axis':` · axis: ${length.toFixed(1)} m · difference: ${(totalLength(c)-length).toFixed(1)} m. Check the spans.`);
+    recordRows(c);
+  }
+  // 0.10.0: where each value comes from: the MTMD record (atlas), an estimate, or a change made here.
+  function recordRows(c) {
+    const r=pending.record, structure=pending.packet.bridge?.structure, twin=structure?.twin;
+    $('dem-record').hidden=!r;
+    $('dem-twin-label').hidden=!twin||!r;
+    if(twin)$('dem-twin-name').textContent=`Add the twin bridge ${twin.id} as bridge B, each one-way`;
+    if(!r)return;
+    const list=$('dem-record-rows');
+    list.replaceChildren(...r.rows.map(row=>{
+      const edited=row.keys.some(k=>JSON.stringify(c[k])!==JSON.stringify(r.config[k])),
+        source=edited?'edited':row.source,
+        li=document.createElement('li'), mark=document.createElement('span'), label=document.createElement('span'), value=document.createElement('b');
+      mark.className='source '+source;mark.textContent={atlas:'● atlas',estimated:'○ estimated',edited:'✎ edited'}[source];
+      label.textContent=row.label;value.textContent=edited?'changed above':row.value;
+      li.append(label,value,mark);return li;
+    }));
   }
 
   const status = (text, error = false) => {
@@ -202,6 +221,8 @@ export function createDemImport({ $, getConfig, getOverlay, apply, remove, notif
     return {
       approach: to(footprint(c)),
       deck: to(footprint(c, 0, { approaches: false })),
+      // 0.10.0: the other bridges of the site (the twin of the MTMD record), drawn only
+      others: others(c).map(o => footprint({ ...o.bridge, twin: null }, 0, { approaches: false }).map(([x, z]) => sceneToPacket(twinPlacement(pl, o), x, z))),
       handle: sceneToPacket(pl, totalLength(c) / 2 + c.approach + 18 + 10, 0),
       centre: [pl.cx, pl.cy],
     };
@@ -299,6 +320,15 @@ export function createDemImport({ $, getConfig, getOverlay, apply, remove, notif
     g.strokeStyle = outside ? '#ff5a4a' : '#ffffff';
     g.lineWidth = 1.5 * d;
     g.stroke();
+    for (const deck of o.others) {
+      path(deck);
+      g.fillStyle = 'rgba(168,72,10,.35)';
+      g.fill();
+      g.strokeStyle = '#A8480A';
+      g.setLineDash([5 * ratio, 3 * ratio]);
+      g.stroke();
+      g.setLineDash([]);
+    }
     path(o.deck);
     g.closePath();
     g.fillStyle = outside ? 'rgba(255,90,74,0.65)' : 'rgba(0,127,120,0.8)';
@@ -444,8 +474,9 @@ export function createDemImport({ $, getConfig, getOverlay, apply, remove, notif
   async function show(packet, placement) {
     // A normalized copy owns the editable zones; grids remain shared and immutable.
     packet = validatePacket(packet);
-    const config=placement?structuredClone(getConfig()):siteBridge(packet);
-    pending = { packet, config, placement: placement ?? autoPlacement(packet, config) };
+    const { config, rows }=placement?{ config: structuredClone(getConfig()), rows: null }:siteProposal(packet);
+    // 0.10.0: `record`: the values proposed from the MTMD record and the configuration they gave (atlas-record.mjs)
+    pending = { packet, config, record: rows && { rows, config }, placement: placement ?? autoPlacement(packet, config) };
     configError='';
     auto = !placement;
     background = hillshade(packet);
@@ -641,8 +672,14 @@ export function createDemImport({ $, getConfig, getOverlay, apply, remove, notif
       configError='';$('dem-apply').disabled=false;configFields();changed();
     } catch(e){configError=e.message;$('dem-apply').disabled=true;drawMap();}
   });
-  $('dem-neutral').onclick=()=>{if(!pending)return;pending.config=siteBridge(pending.packet);configError='';$('dem-apply').disabled=false;configFields();changed();};
-  $('dem-current').onclick=()=>{if(!pending)return;pending.config=structuredClone(getConfig());configError='';$('dem-apply').disabled=false;configFields();changed();};
+  const propose=()=>{
+    if(!pending)return;
+    const { config, rows }=siteProposal(pending.packet,{ twin: $('dem-twin').checked });
+    pending.config=config;pending.record=rows&&{ rows, config };configError='';$('dem-apply').disabled=false;configFields();changed();
+  };
+  $('dem-twin').onchange=propose;
+  $('dem-neutral').onclick=()=>{propose();if(!pending)return;configError='';$('dem-apply').disabled=false;configFields();changed();};
+  $('dem-current').onclick=()=>{if(!pending)return;pending.config=structuredClone(getConfig());pending.record=null;configError='';$('dem-apply').disabled=false;configFields();changed();};
 
   /* ---- sources ---- */
   $('dem-qa').onclick = () => {

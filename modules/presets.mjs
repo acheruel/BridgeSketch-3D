@@ -1,6 +1,6 @@
 import { defaults, validate, fitBoxLayoutFromBottom } from './geometry.mjs';
 
-// Eight complete starting concepts; each selection resets every parameter.
+// Complete starting concepts; each selection resets every parameter.
 export const presets = [
   {
     "id": "river",
@@ -519,6 +519,81 @@ export const presets = [
         }
       ]
     }
+  },
+  // 0.10.0: timber deck, T-beams, buried frame and cable-stayed bridges.
+  {
+    id: 'timber',
+    label: 'Steel-timber · acier-bois, 24 m',
+    description: 'Village bridge on four steel girders with a deck of timber planks, running strips under the wheels, timber curbs and railings.',
+    camera: { position: [-19.5, 8.6, 15.5], target: [0, 4.2, -0.5], view: 'perspective' },
+    config: {
+      ...defaults,
+      width: 7.6, girders: 4, overhang: 0.9, material: 'steel', deckType: 'timber', depth: 0.95, steelColor: 'weathered', crossfall: 'flat',
+      leftRailing: 'timber', rightRailing: 'timber', laneWidth: 3, trafficDensity: 6, trafficSpeed: 30, elevation: 4.6, rise: 0.12, approach: 26,
+      sceneWidth: 130, timeOfDay: 16.5, seed: 41,
+      spans: [{ length: 24, obstacle: 'water', width: 16, elevation: 0, angle: 90 }],
+    },
+  },
+  {
+    id: 'tbeam',
+    label: 'Concrete T-beams · 3 haunched spans',
+    description: 'Cast-in-place concrete of the 1950s: four T-beams, 14, 19 and 14 m, deeper over two column bents.',
+    config: {
+      ...defaults,
+      width: 9.4, girders: 4, overhang: 1.1, material: 'tbeam', depth: 1.05, variableDepth: true, pierDepth: 1.6, taper: 40, laneWidth: 3.4,
+      leftRailing: '210A', rightRailing: '210A', elevation: 6.4, rise: 0.2, bentWidth: 1, bentThickness: 0.8, bentEndThickness: 0.8, columns: 3,
+      columnDiameter: 0.7, concreteFinish: 'warm', sceneWidth: 140, timeOfDay: 14, seed: 23,
+      spans: [
+        { length: 14, obstacle: 'land', width: 10, elevation: 0, angle: 90 },
+        { length: 19, obstacle: 'water', width: 15, elevation: 0, angle: 90 },
+        { length: 14, obstacle: 'land', width: 10, elevation: 0, angle: 90 },
+      ],
+    },
+  },
+  {
+    id: 'buried',
+    label: 'Buried frame · 8 m under 1.8 m of fill',
+    description: 'Concrete frame over a stream, under the embankment of a two-lane road, with headwalls and wingwalls.',
+    camera: { position: [-3, 7.5, 34], target: [0, 2.4, 0], view: 'perspective' },
+    config: {
+      ...defaults,
+      structureSystem: 'buried', material: 'slab', slabDepth: 0.55, fillDepth: 1.8, gussetShape: 'straight', gussetLength: 0.8, gussetHeight: 0.3,
+      width: 10.4, elevation: 5.6, rise: 0, skew: 10, laneWidth: 3.5, approach: 30, sceneWidth: 120, timeOfDay: 11, seed: 61,
+      spans: [{ length: 8, obstacle: 'water', width: 7, elevation: 0, angle: 90 }],
+    },
+  },
+  {
+    id: 'cable',
+    label: 'Cable-stayed · 220 m, two pylons',
+    description: 'Main span of 220 m over a wide river: portal pylons and two planes of semi-fan stays along a composite steel deck.',
+    camera: { position: [-215, 62, 165], target: [-6, 32, 0], view: 'perspective' },
+    config: {
+      ...defaults,
+      structureSystem: 'cable', material: 'steel', width: 21, girders: 6, overhang: 1.5, depth: 2, steelColor: 'gray16515', laneCount: 4, laneWidth: 3.7,
+      leftRailing: '210A', rightRailing: '210A', cableSpacing: 11, elevation: 22, rise: 3, approach: 60, frontSlope: true, trafficSpeed: 90,
+      columnDiameter: 1.8, sceneWidth: 420, timeOfDay: 17.5, seed: 9,
+      spans: [
+        { length: 90, obstacle: 'land', width: 20, elevation: 0, angle: 90 },
+        { length: 220, obstacle: 'water', width: 180, elevation: 0, angle: 90 },
+        { length: 90, obstacle: 'land', width: 20, elevation: 0, angle: 90 },
+      ],
+    },
+  },
+  {
+    id: 'cable-mast',
+    label: 'Cable-stayed · single mast, central plane',
+    description: 'One concrete mast through the median and a harp of stays in the axis of a prestressed box girder, 110 + 110 m.',
+    camera: { position: [-96, 40, 104], target: [6, 28, 0], view: 'perspective' },
+    config: {
+      ...defaults,
+      structureSystem: 'cable', cablePlanes: 'central', cablePattern: 'harp', pylonRatio: 0.28, material: 'psbox', width: 24, depth: 2.6, laneCount: 4, laneWidth: 3.6,
+      medianType: 'sidewalk', medianWidth: 3, leftRailing: '311A', rightRailing: '311A', cableSpacing: 9, elevation: 15, rise: 1, approach: 45,
+      frontSlope: true, trafficSpeed: 70, sceneWidth: 300, timeOfDay: 9.5, seed: 33,
+      spans: [
+        { length: 110, obstacle: 'water', width: 80, elevation: 0, angle: 90 },
+        { length: 110, obstacle: 'land', width: 20, elevation: 0, angle: 90 },
+      ],
+    },
   }
 ];
 

@@ -31,3 +31,7 @@ Procedural, generated on September 26, 2026 with `tmp/make-riprap-texture.py` (N
 ## water-waves.webp (2026-09-26)
 
 Tileable 512 x 512 river normal map generated procedurally with NumPy (random-phase directional wave spectrum, spectral gradients, seed 11). Original work for BridgeSketch 3D, no third-party source.
+
+## timber-color.webp · timber-normal.webp (2026-12-26)
+
+Procedural, generated with NumPy + SciPy (no external source image): 8 sawn softwood boards of 250 mm × 4 m, cut from a solid model of a log (growth rings around a pith, bent around knots), with drying checks, fibres and grey weathering; seamless along the boards. Original work for BridgeSketch 3D.
