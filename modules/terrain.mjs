@@ -11,7 +11,7 @@ import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds, m
 import { buildMist } from './mist.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
-import { RAIL_BED, slopedWings } from './geometry.mjs';
+import { buriedHalf, isBuried, RAIL_BED, slopedWings } from './geometry.mjs';
 import { buildBuildings, buildRoads, buildSkirt, buildTerrainGeometry, buildWater, demEarth, demFloor, demGround, demKey, demLinks, demSite, inBuilding, roadDistance, scatterForest } from './dem.mjs';
 
 // 0.6.8: imported terrain (DTM/DSM from QuickerAtlas) as a session overlay. Set by buildBridge from its `dem` option; while
@@ -207,7 +207,7 @@ export function terrainSampler(c) {
   // banks), down to the natural valley floor. Nothing rises above the road or into the structure.
   const L = totalLength(c),
     deepest = c.material === 'slab' ? (c.variableDepth ? c.pierDepth : c.slabDepth) : c.variableDepth ? c.pierDepth : c.depth,
-    seatDrop = c.asphalt + c.deck + c.haunch + deepest + 0.45;
+    seatDrop = (isBuried(c) ? c.fillDepth : c.asphalt + c.deck + c.haunch) + deepest + 0.45;
   // Smooth 1D value noise (0–1) for irregular banks and valley walls.
   const hash = n => {
       const v = Math.sin(n * 127.1 + c.seed * 3.7) * 43758.5453;
@@ -490,15 +490,30 @@ export function approachSurfaces(c, extent = 0, known = null) {
       }
     }
   }
+  // 0.10.0: over a buried frame, the shoulders and the side slopes of the road run on up to its headwalls.
+  if (isBuried(c)) {
+    // They start behind the wingwalls, back to the square end of the approach slopes (skewed supports).
+    const w = buriedHalf(c) - 0.3,
+      back = (w - half) * Math.abs(Math.tan((c.skew * Math.PI) / 180)),
+      n = Math.max(1, Math.ceil(L + 2 * back)),
+      at = (k, side, out) => {
+        const u = side * (half + out * (w - half)),
+          s = supportStation(c, -back + ((L + 2 * back) * k) / n, u),
+          f = frame(c, s, u);
+        return [f.x, profile(c, s) - 0.17 + crossAt(c, side * half) - (out * (w - half)) / 2, f.z];
+      };
+    for (const side of [-1, 1])
+      for (let k = 0; k < n; k++) surfaces.push(Object.assign([at(k, side, 0), at(k + 1, side, 0), at(k + 1, side, 1), at(k, side, 1)], { finish: 'grass' }));
+  }
   return surfaces;
 }
 
 export function roadFootprints(c, fills = approachSurfaces(c), includeBridge = true) {
   const L = totalLength(c),
-    polygons = [],
-    half = c.width / 2;
+    polygons = [];
   for (const [a, b] of includeBridge ? [...fills.ranges, [0, L]] : fills.ranges) {
-    const n = Math.ceil(b - a);
+    const n = Math.ceil(b - a),
+      half = isBuried(c) && a === 0 && b === L ? buriedHalf(c) : c.width / 2;
     for (let i = 0; i < n; i++) {
       const s = a + ((b - a) * i) / n,
         t = a + ((b - a) * (i + 1)) / n;

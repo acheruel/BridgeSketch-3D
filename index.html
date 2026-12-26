@@ -242,7 +242,7 @@
               <div class="group-body">
                 <div class="field-grid">
                   <label>Support skew · °<input name="skew" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-45" max="45" step="1" /></label
-                  ><label>Start elevation · m<input name="elevation" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="3" max="30" step="0.05" /></label>
+                  ><label>Start elevation · m<input name="elevation" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="30" step="0.05" /></label>
                 </div>
                 <p class="hint">Skew is measured from square to the centreline.</p>
               </div>
@@ -400,6 +400,7 @@
                     <option value="210C">Steel HSS 210C · 1400 mm</option>
                     <option value="20C">Steel 20C · 1400 mm pickets</option>
                     <option value="SDC">Architectural · Samuel-De Champlain · 2400 mm</option>
+                    <option value="timber">Timber · posts and rails · 1110 mm</option>
                   </select></label
                 ><label
                   >Right side<select name="rightRailing">
@@ -411,6 +412,7 @@
                     <option value="210C">Steel HSS 210C · 1400 mm</option>
                     <option value="20C">Steel 20C · 1400 mm pickets</option>
                     <option value="SDC">Architectural · Samuel-De Champlain · 2400 mm</option>
+                    <option value="timber">Timber · posts and rails · 1110 mm</option>
                   </select></label
                 >
                 <p class="hint">
@@ -477,11 +479,49 @@
                   >Structural system<select name="structureSystem">
                     <option value="girder">Girder bridge · on bearings</option>
                     <option value="frame">Rigid frame · portique, no bearings</option>
+                    <option value="buried">Buried frame · portique under fill</option>
                     <option value="strutted">Strutted frame · inclined legs (béquilles)</option>
                     <option value="arch">Arch · deck arch or tied arch</option>
                     <option value="truss">Steel truss · footbridge, deck at the bottom chords</option>
+                    <option value="cable">Cable-stayed · haubans</option>
                   </select></label
                 >
+                <div id="buried-fields">
+                  <label title="From the road surface to the top of the slab"
+                    >Fill over the slab · m<input name="fillDepth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.3" max="12" step="0.1" /></label>
+                  <p class="hint">
+                    The road and its 2H:1V side slopes run over the slab, which is wider than the road; headwalls and
+                    wingwalls hold the fill.
+                  </p>
+                </div>
+                <div id="cable-fields">
+                  <div class="field-grid">
+                    <label
+                      >Stay planes<select name="cablePlanes">
+                        <option value="edges">Two · along the deck edges</option>
+                        <option value="central">One · in the median</option>
+                      </select></label
+                    ><label
+                      >Stay pattern<select name="cablePattern">
+                        <option value="semifan">Semi-fan</option>
+                        <option value="fan">Fan</option>
+                        <option value="harp">Harp · parallel stays</option>
+                      </select></label
+                    ><label id="pylon-shape-label"
+                      >Pylon<select name="pylonShape">
+                        <option value="portal">Portal · two legs</option>
+                        <option value="a">A · legs joined at the top</option>
+                      </select></label
+                    ><label title="On the deck, in the longest side of each pylon"
+                      >Stay spacing · m<input name="cableSpacing" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="4" max="25" step="1" /></label
+                    ><label title="Above the deck, over the main span (0.20 to 0.25 is common)"
+                      >Pylon height / span<input name="pylonRatio" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.12" max="0.5" step="0.01" /></label>
+                  </div>
+                  <p class="hint">
+                    Two spans: one pylon. Three spans or more: a pylon at each end of the longest inner span. Spans up to
+                    500 m. A central plane needs a box girder and a 3 m median, which the pylon goes through.
+                  </p>
+                </div>
                 <div id="truss-fields" class="field-grid">
                   <label
                     >Truss type<select name="trussType">
@@ -532,10 +572,17 @@
                 <label
                   >Structure type<select name="material">
                     <option value="concrete">Concrete · NEBT</option>
+                    <option value="tbeam">Concrete · cast-in-place T-beams</option>
                     <option value="steel">Steel · plate girders</option>
                     <option value="box">Steel · box girders</option>
                     <option value="slab">Concrete · solid slab</option>
                     <option value="psbox">Concrete · prestressed box girder</option>
+                  </select></label
+                >
+                <label id="deck-type-label"
+                  >Deck<select name="deckType">
+                    <option value="concrete">Concrete slab · asphalt</option>
+                    <option value="timber">Timber planks · acier-bois</option>
                   </select></label
                 >
                 <p id="material-note" class="hint"></p>

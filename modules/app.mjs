@@ -30,8 +30,18 @@ import {
   trussAxis,
   trussChord,
   bearingPositions,
+  buriedHalf,
+  HEADWALL,
+  highestDeck,
+  isBuried,
+  isFrame,
+  isTimber,
+  longestSpan,
+  SPAN_MIN,
 } from './geometry.mjs';
 import { psboxParts } from './systems.mjs';
+import { tbeamSection } from './sections.mjs';
+import { PLANK, STRIP } from './timber.mjs';
 import { profileCsv, profileTable, frenchNumber } from './road-profile.mjs';
 import { release } from './release.mjs';
 import { presets, makePreset } from './presets.mjs';
@@ -326,7 +336,7 @@ function refreshForm() {
   $('spanLengths').innerHTML = config.spans
     .map(
       (span, i) =>
-        `<label>Span ${i + 1} · m${numInput({ span: i, key: 'length', min: 10, max: 150, step: 1, value: span.length })}</label>`,
+        `<label>Span ${i + 1} · m${numInput({ span: i, key: 'length', min: SPAN_MIN, max: longestSpan(config), step: 1, value: span.length })}</label>`,
     )
     .join('');
   activeSpan = Math.min(activeSpan, config.spans.length - 1);
@@ -337,8 +347,8 @@ function refreshForm() {
   $('spanRows').innerHTML = config.spans
     .map(
       (span, i) =>
-        `<section class="span-row" ${i === activeSpan ? '' : 'hidden'}><h3>SPAN ${i + 1}</h3><label>Crossing<select data-span="${i}" data-key="obstacle">${['water', 'road', 'rail', 'land'].map(v => `<option value="${v}" ${span.obstacle === v ? 'selected' : ''}>${{ water: 'Water', road: 'Road', rail: 'Railway', land: 'Open ground · no crossing' }[v]}</option>`).join('')}</select></label><label>Vertical clearance · m${numInput({ span: i, key: 'clearance', min: '.3', max: 35, step: '.01', value: clearance(config, i).toFixed(2) })}</label><details ${crossingOpen[i] ? 'open' : ''}><summary>Crossing dimensions</summary><div class="field-grid">${[
-          ['width', 'Width · m', 3, 60],
+        `<section class="span-row" ${i === activeSpan ? '' : 'hidden'}><h3>SPAN ${i + 1}</h3><label>Crossing<select data-span="${i}" data-key="obstacle">${['water', 'road', 'rail', 'land'].map(v => `<option value="${v}" ${span.obstacle === v ? 'selected' : ''}>${{ water: 'Water', road: 'Road', rail: 'Railway', land: 'Open ground · no crossing' }[v]}</option>`).join('')}</select></label><label>Vertical clearance · m${numInput({ span: i, key: 'clearance', min: '.3', max: 85, step: '.01', value: clearance(config, i).toFixed(2) })}</label><details ${crossingOpen[i] ? 'open' : ''}><summary>Crossing dimensions</summary><div class="field-grid">${[
+          ['width', 'Width · m', 2, config.structureSystem === 'cable' ? longestSpan(config) : 60],
           ['elevation', 'Elevation · m', -5, 15],
           ['angle', 'Crossing angle · °', 35, 145],
         ]
@@ -387,7 +397,24 @@ function syncEnabled() {
     box = config.material === 'box',
     psbox = config.material === 'psbox',
     slab = config.material === 'slab',
-    system = config.structureSystem;
+    system = config.structureSystem,
+    // 0.10.0: new systems, girders and decks.
+    tbeam = config.material === 'tbeam',
+    buried = system === 'buried',
+    cable = system === 'cable',
+    timber = config.deckType === 'timber';
+  $('buried-fields').hidden = !buried;
+  $('cable-fields').hidden = !cable;
+  $('pylon-shape-label').hidden = config.cablePlanes === 'central';
+  form.elements.cablePlanes.disabled = config.trafficMode === 'cyclists';
+  $('deck-type-label').hidden = config.material !== 'steel' || cable;
+  form.elements.elevation.max = String(highestDeck(config));
+  form.elements.deck.disabled = timber || buried || (slab && system !== 'truss');
+  for (const name of ['sidewalkSide', 'medianType']) form.elements[name].disabled = timber || buried;
+  for (const name of ['leftRailing', 'rightRailing']) form.elements[name].disabled = buried;
+  for (const name of ['abutmentType', 'approachWalls', 'frontSlope', 'pierType']) form.elements[name].disabled = buried;
+  form.elements.approachBarrier.querySelector('[value="extend"]').disabled = buried;
+  form.elements.crossfall.querySelector('[value="crown"]').disabled = timber;
   $('arch-fields').hidden = system !== 'arch';
   $('cross-slope-label').hidden = !['left', 'right'].includes(config.crossfall);
   $('crown-offset-label').hidden = config.crossfall === 'flat';
@@ -404,10 +431,14 @@ function syncEnabled() {
   form.elements.depth.disabled = truss;
   // Frames are monolithic concrete: solid slab or prestressed box only.
   for (const option of form.elements.material.options)
-    option.disabled = (system === 'frame' || system === 'strutted') && !['slab', 'psbox'].includes(option.value);
-  form.elements.continuous.disabled = psbox || system === 'frame' || system === 'strutted';
+    option.disabled = buried
+      ? option.value !== 'slab'
+      : cable
+        ? !(config.cablePlanes === 'central' ? ['box', 'psbox'] : ['steel', 'box', 'slab', 'psbox']).includes(option.value)
+        : (system === 'frame' || system === 'strutted') && !['slab', 'psbox'].includes(option.value);
+  form.elements.continuous.disabled = psbox || cable || buried || system === 'frame' || system === 'strutted';
   $('nebt-label').hidden = steel || slab || psbox;
-  $('steel-depth-label').hidden = !steel && !psbox;
+  $('steel-depth-label').hidden = !steel && !psbox && !tbeam;
   $('slab-depth-label').hidden = !slab;
   $('steel-color-controls').hidden = !steel;
   $('group-steel-finish').hidden = !steel;
@@ -416,7 +447,7 @@ function syncEnabled() {
   for (const name of ['girders', 'overhang'])
     form.elements[name].disabled = slab || psbox || truss || (box && name === 'overhang');
   // Precast NEBT girders have a constant depth: no variable-depth option.
-  $('variable-depth-fields').hidden = config.material === 'concrete' || truss;
+  $('variable-depth-fields').hidden = config.material === 'concrete' || truss || buried || cable;
   form.elements.variableDepth.disabled = config.material === 'concrete';
   form.elements.pierDepth.disabled = !config.variableDepth;
   form.elements.taper.disabled = !config.variableDepth;
@@ -427,7 +458,7 @@ function syncEnabled() {
   $('box-count-label').hidden = !box;
   setNum($('boxCount'), config.girders);
   setNum(form.elements.girders, config.girders);
-  form.elements.wingAngle.disabled = config.abutmentType !== 'wing';
+  form.elements.wingAngle.disabled = config.abutmentType !== 'wing' || buried;
   $('wing-angle-label').hidden = config.abutmentType !== 'wing';
   const columnPier = ['bent', 'portal'].includes(config.pierType),
     cappedPier = columnPier || config.pierType === 'vshape';
@@ -453,7 +484,7 @@ function syncEnabled() {
   form.elements.medianTreeSpacing.disabled = config.medianType !== 'grass';
   $('median-approach-label').hidden = config.medianType === 'none';
   form.elements.lightSides.querySelector('[value="median"]').disabled = config.medianType === 'none';
-  $('gusset-fields').hidden = config.structureSystem !== 'frame';
+  $('gusset-fields').hidden = !isFrame(config);
   form.elements.gussetShape.disabled = !slab;
   form.elements.gussetLength.disabled = form.elements.gussetHeight.disabled = !slab || config.gussetShape === 'none';
   const paint = steelFinishes[config.steelColor] ?? config.steelColor;
@@ -490,7 +521,11 @@ function syncEnabled() {
   $('hammerhead-flare-label').hidden = config.hammerheadShape !== 'flared';
   form.elements.vAngle.disabled = !config.vCap;
   $('continuity-note').textContent =
-    system === 'frame'
+    buried
+      ? 'Slab cast with its walls, under the fill of the road.'
+      : cable
+      ? 'Deck continuous from end to end, held by the stays.'
+      : system === 'frame'
       ? 'Rigid frame: deck built into every support, no bearings.'
       : system === 'strutted'
         ? 'Strutted frame: deck built into the inclined legs; bearings at the abutments only.'
@@ -504,13 +539,19 @@ function syncEnabled() {
       ? 'Separate girder spans with joints at piers.'
       : steel
         ? 'Unbroken girders and one bearing line at each pier.'
-        : 'Precast spans joined with concrete closure diaphragms.';
-  form.elements.material.options[0].disabled = config.curved || system === 'frame' || system === 'strutted';
+        : tbeam
+          ? 'T-beams cast with the slab, continuous over the piers.'
+          : 'Precast spans joined with concrete closure diaphragms.';
+  if (config.curved) form.elements.material.options[0].disabled = true;
   form.elements.radius.disabled = !config.curved;
   form.elements.direction.disabled = !config.curved;
   form.elements.rise.disabled = config.profile !== 'crest';
   form.elements.grade.disabled = config.profile !== 'constant';
-  $('material-note').textContent = truss
+  $('material-note').textContent = tbeam
+    ? 'Rectangular beams cast in place with the slab · depth under the slab'
+    : timber && !truss
+    ? 'Steel girders under transverse timber planks (150 mm), running strips under the wheels'
+    : truss
     ? `Two steel ${config.trussType} trusses (${config.trussPattern}); the deck rests on floor beams between the bottom chords`
     : psbox
     ? `Prestressed concrete ${config.psboxCount > 1 ? config.psboxCount + ' single-cell boxes' : 'box · ' + (config.width > 16 ? 'two cells' : 'one cell')}, inclined webs, depth from the deck top`
@@ -578,7 +619,7 @@ function updateGroupMeta() {
     'deck-approach': label('approachBarrier'),
     'deck-light': c.lighting === 'none' ? 'Off' : `${label('lighting')} · ${c.lightSpacing} m`,
     'str-system': c.structureSystem === 'truss' ? `${label('trussType')} ${label('trussPattern')} truss` : label('structureSystem'),
-    'str-type': label('material'),
+    'str-type': c.deckType === 'timber' ? 'Steel · timber deck' : label('material'),
     'str-dim': c.material === 'slab' ? `${c.slabDepth} m` : c.material === 'concrete' ? `NEBT ${Math.round(c.depth * 1000)}` : `${c.depth} m`,
     'str-depth': `${c.variableDepth ? 'Variable' : 'Constant'}${c.continuous ? ' · continuous' : ''}`,
     'str-conc': label('concreteFinish'),
@@ -806,14 +847,15 @@ function renderSection() {
     half = c.width / 2;
   const actualDepth = girderDepth(c, s),
     depthAt = u => girderDepth(c, supportStation(c, s, u), u),
-    top = c.material === 'slab' ? -0.065 : girderTop(c, i, s) - profile(c, s);
+    buried = isBuried(c),
+    top = c.material === 'slab' ? (buried ? -c.fillDepth : -0.065) : girderTop(c, i, s) - profile(c, s);
   const deepest = Math.max(
     actualDepth,
     ...Array.from({ length: c.material === 'slab' ? 9 : c.girders }, (_, g) =>
       depthAt(c.material === 'slab' ? -half + (c.width * g) / 8 : -half + c.overhang + g * spacing(c)),
     ),
   );
-  const bottom = c.material === 'slab' ? -deepest - 0.065 : top - deepest;
+  const bottom = top - deepest;
   // Deck and slab follow crossfall; NEBT/I flanges stay level, boxes follow the slab.
   const xf = u => crossAt(c, u);
   const svg = $('sectionSvg'),
@@ -824,7 +866,7 @@ function renderSection() {
   const truss = c.structureSystem === 'truss',
     lo = Math.min(bottom + lowestCross(c) - 1.05, -2),
     hi = truss ? Math.max(2.75, c.trussHeight - 0.2) : 2.75,
-    k = Math.min((svgWidth - 60) / (c.width + 2.4), 360 / (hi - lo)),
+    k = Math.min((svgWidth - 60) / ((buried ? 2 * buriedHalf(c) : c.width) + 2.4), 360 / (hi - lo)),
     cy = 290 + (k * (hi + lo)) / 2;
   const poly = (points, fill, stroke = '#344a50', sheared = true) =>
     `<polygon points="${(sheared ? crossfallSection(c, points) : points).map(([u, y]) => [u, sheared ? y + xf(u) : y].join(',')).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width=".018"/>`;
@@ -841,9 +883,20 @@ function renderSection() {
       sheared,
     );
   // Concrete outlines carry the same 15 × 15 mm chamfers as the 3D model.
+  const timber = isTimber(c),
+    timberTop = timber && c.trafficMode !== 'cyclists' && c.laneCount ? -STRIP : 0,
+    plankBottom = timber ? timberTop - (timberTop ? PLANK : 0.1) : -0.065 - c.deck;
   const concrete = (points, fill) => poly(chamferSection(points), concreteFinishes[c.concreteFinish] ?? fill);
   let drawing = `<line x1="${-half - 1}" x2="${half + 1}" y1="0" y2="0" stroke="#849596" stroke-width=".018" stroke-dasharray=".12 .1"/>`;
-  if (c.material === 'slab') {
+  if (buried) {
+    // 0.10.0: buried frame: the fill between the road and the slab, its headwalls, the slab.
+    const w = buriedHalf(c),
+      shoulder = half - 0.55;
+    drawing += poly([[-shoulder, -0.17], [shoulder, -0.17], [w - 0.3, top + HEADWALL], [w - 0.3, top], [0.3 - w, top], [0.3 - w, top + HEADWALL]], '#b7a98b', undefined, false);
+    drawing += poly([[-half, 0], [half, 0], [half, -0.17], [-half, -0.17]], '#4c5458');
+    for (const side of [-1, 1]) drawing += rectangle(side < 0 ? -w : w - 0.3, side < 0 ? 0.3 - w : w, top + HEADWALL, top, '#a7a49a', false);
+    drawing += poly([[-w, top], [w, top], [w, bottom], [-w, bottom]], concreteFinishes[c.concreteFinish] ?? '#a7a49a', undefined, false);
+  } else if (c.material === 'slab') {
     const us = Array.from({ length: 25 }, (_, j) => -half + (c.width * j) / 24);
     drawing += concrete(
       [...us.map(u => [u, -0.065]), ...[...us].reverse().map(u => [u, -0.065 - depthAt(u)])],
@@ -877,7 +930,8 @@ function renderSection() {
     }
     if (c.trussType === 'through')
       drawing += rectangle(-tu, tu, axis + c.trussHeight + 0.125, axis + c.trussHeight - 0.125, paint);
-    drawing += concrete(
+    if (timber) drawing += rectangle(-inner, inner, timberTop, plankBottom, '#b99468');
+    else drawing += concrete(
       [
         [-inner, -0.065],
         [inner, -0.065],
@@ -891,7 +945,9 @@ function renderSection() {
       const u = -half + c.overhang + g * spacing(c),
         girderDepthAt = depthAt(u),
         sections =
-          c.material === 'concrete'
+          c.material === 'tbeam'
+            ? [tbeamSection(girderDepthAt)]
+            : c.material === 'concrete'
             ? [nebtSection(girderDepthAt)]
             : c.material === 'box'
               ? Object.values(boxSection(girderDepthAt, c.boxTopWidth, c.boxBottomWidth, 0.05, c.web))
@@ -901,7 +957,7 @@ function renderSection() {
       for (const section of sections)
         drawing += poly(
           section.map(([x, y]) => [x + u, y + beamTop + (c.material === 'box' ? xf(x + u) : xg)]),
-          c.material === 'concrete'
+          c.material === 'concrete' || c.material === 'tbeam'
             ? '#aba79a'
             : (() => {
                 const finish = c.fasciaColor !== 'same' && (g === 0 || g === c.girders - 1) ? c.fasciaColor : c.steelColor;
@@ -922,7 +978,7 @@ function renderSection() {
               false,
             ).replace('stroke="#344a50"', 'stroke="#344a50" stroke-dasharray=".05 .04"');
       // Haunch over each top flange (NEBT: the full 1200 mm flange): level on the flange, sloped under the slab.
-      for (const flange of c.material === 'box'
+      for (const flange of c.material === 'tbeam' ? [] : c.material === 'box'
         ? [sections[0], sections[1]]
         : [
             [
@@ -934,18 +990,19 @@ function renderSection() {
           b = u + flange[1][0];
         drawing += poly(
           [
-            [a, -0.065 - c.deck + xf(a)],
-            [b, -0.065 - c.deck + xf(b)],
+            [a, plankBottom + xf(a)],
+            [b, plankBottom + xf(b)],
             [b, beamTop + (c.material === 'box' ? xf(b) : xg)],
             [a, beamTop + (c.material === 'box' ? xf(a) : xg)],
           ],
-          '#c0bdb1',
+          timber ? '#a98a63' : '#c0bdb1',
           undefined,
           false,
         );
       }
     }
-    drawing += concrete(
+    if (timber) drawing += rectangle(-half, half, timberTop, plankBottom, '#b99468');
+    else drawing += concrete(
       [
         [-half, -0.065],
         [half, -0.065],
@@ -956,7 +1013,7 @@ function renderSection() {
     );
   }
   // Asphalt covers the roadway only; sidewalks, curbs, barriers and medians stand on the slab.
-  for (const [a, b] of road.medianWidth
+  for (const [a, b] of timber || buried ? [] : road.medianWidth
     ? [
         [road.roadMin, road.medianMin],
         [road.medianMax, road.roadMax],
@@ -998,7 +1055,11 @@ function renderSection() {
           ) +
           // 0.9.0: turf of a grass median (unless paved over the bridge).
           (c.medianType === 'grass' && c.medianOnBridge !== 'paved' ? rectangle(road.medianMin + 0.15, road.medianMax - 0.15, 0.21, 0.15, '#6f8f4e') : '');
-  for (const u of road.laneEdges) drawing += rectangle(u - 0.04, u + 0.04, 0.012, 0.004, '#f5f2e7');
+  // 0.10.0: running strips of a timber deck, edge beams of a cable-stayed deck.
+  if (timberTop) for (const u of road.laneCenters) for (const side of [-1, 1]) drawing += rectangle(u + side * 0.92 - 0.5, u + side * 0.92 + 0.5, 0, timberTop, '#a98a63');
+  if (c.structureSystem === 'cable' && c.cablePlanes === 'edges')
+    for (const side of [-1, 1]) drawing += rectangle(side < 0 ? -half - 0.7 : half, side < 0 ? -half : half + 0.7, 0.08, plankBottom - 0.55, '#aba79a');
+  for (const u of timber ? [] : road.laneEdges) drawing += rectangle(u - 0.04, u + 0.04, 0.012, 0.004, '#f5f2e7');
   const railing = (edge, side, type, raised = null) => {
     if (isConcrete(type)) {
       let result = concrete(concreteBarrier(type, edge, side, raised ?? -0.065), '#a9a79d');
@@ -1011,6 +1072,11 @@ function renderSection() {
         result += rectangle(u - r.width / 2, u + r.width / 2, top + r.rise, top + r.rise - r.depth, '#879597');
       }
       return result;
+    }
+    if (type === 'timber') {
+      const base = raised ?? (timber ? timberTop : -0.065),
+        bar = (near, far, t, d) => rectangle(...[edge - side * near, edge - side * far].sort((p, q) => p - q), t, d, '#a98a63');
+      return (raised === null ? bar(0.25, 0.45, base + 0.32, base + 0.1) : '') + bar(0.02, 0.2, 1.06, base) + bar(0.2, 0.25, 0.6, 0.36) + bar(0.2, 0.25, 1, 0.76) + bar(-0.01, 0.27, 1.11, 1.06);
     }
     // No wheel curb on a raised sidewalk: posts are anchored in the sidewalk.
     if (type === 'SDC') {
@@ -1046,7 +1112,7 @@ function renderSection() {
     return result;
   };
   drawing +=
-    railing(-half, -1, c.leftRailing, road.left ? walkTop(-1, -half) : null) +
+    buried ? '' : railing(-half, -1, c.leftRailing, road.left ? walkTop(-1, -half) : null) +
     railing(half, 1, c.rightRailing, road.right ? walkTop(1, half) : null);
   if (c.sidewalkRailing !== 'none')
     for (const [side, on] of [
@@ -1082,6 +1148,7 @@ function renderSection() {
   chain([-half, half], 2.45);
   if (c.material === 'psbox') chain([-half, half, ...psboxLayout(c).centres], bottom - 0.55, bottom - 0.1);
   else if (truss) chain([-half, half, ...bearingPositions(c)], bottom - 0.55, bottom - 0.1);
+  else if (buried) chain([-buriedHalf(c), -half, half, buriedHalf(c)], bottom - 0.55, bottom - 0.1);
   else if (c.material !== 'slab' && c.girders > 1)
     chain([-half, half, ...Array.from({ length: c.girders }, (_, g) => -half + c.overhang + g * spacing(c))], bottom - 0.55, bottom - 0.1);
   // Structure depth at the section, beside the left edge.
@@ -1386,8 +1453,8 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
   syncTimePlay();
   $('sceneSubtitle').textContent =
     `${config.spans.length} ${config.spans.length === 1 ? 'span' : 'spans'} · ${
-      { frame: 'Rigid frame · ', strutted: 'Strutted frame · ', arch: config.archType === 'tied' ? 'Tied ' + config.archMaterial + ' arch · ' : config.archMaterial[0].toUpperCase() + config.archMaterial.slice(1) + ' deck arch · ' }[config.structureSystem] ?? ''
-    }${config.material === 'slab' ? 'Solid concrete slab' : config.material === 'psbox' ? 'Prestressed box girder' : config.material === 'concrete' ? 'NEBT ' + config.depth * 1000 : config.material === 'box' ? 'Steel box girders' : config.structureSystem === 'truss' ? `Steel ${config.trussType} truss` : 'Steel plate girders'} · ${config.trafficMode === 'cyclists' ? 'cycling · ' : ''}${config.environment}`;
+      { frame: 'Rigid frame · ', buried: 'Buried frame · ', cable: 'Cable-stayed · ', strutted: 'Strutted frame · ', arch: config.archType === 'tied' ? 'Tied ' + config.archMaterial + ' arch · ' : config.archMaterial[0].toUpperCase() + config.archMaterial.slice(1) + ' deck arch · ' }[config.structureSystem] ?? ''
+    }${config.material === 'slab' ? 'Solid concrete slab' : config.material === 'psbox' ? 'Prestressed box girder' : config.material === 'tbeam' ? 'Concrete T-beams' : config.material === 'concrete' ? 'NEBT ' + config.depth * 1000 : config.material === 'box' ? 'Steel box girders' : config.structureSystem === 'truss' ? `Steel ${config.trussType} truss` : config.deckType === 'timber' ? 'Steel girders, timber deck' : 'Steel plate girders'} · ${config.trafficMode === 'cyclists' ? 'cycling · ' : ''}${config.environment}`;
   if (resetCamera) fit(view);
   needsRender = true;
   const updateMs = performance.now() - started;
@@ -1470,6 +1537,10 @@ function updateHeading() {
         ? 'Arch bridge'
         : config.structureSystem === 'frame'
           ? 'Rigid frame bridge'
+          : config.structureSystem === 'buried'
+          ? 'Buried frame'
+          : config.structureSystem === 'cable'
+          ? 'Cable-stayed bridge'
           : config.structureSystem === 'strutted'
             ? 'Strutted frame bridge'
             : config.curved
@@ -2219,6 +2290,8 @@ form.addEventListener('change', async e => {
       if (e.target.dataset.span !== undefined) {
         const index = Number(e.target.dataset.span),
           key = e.target.dataset.key;
+        // 0.10.0: a short bridge cannot keep the crest of a long one.
+        if (key === 'length' && raw.profile === 'crest') raw.rise = Math.min(raw.rise, Math.floor(3 * totalLength(raw)) / 100);
         if (key === 'clearance') setClearance(raw, index, numValue(e.target));
         if (raw.spans[index].obstacle === 'water') {
           let a = index,
@@ -2250,6 +2323,35 @@ form.addEventListener('change', async e => {
         raw.width = Math.max(raw.width, 7);
       }
       if (e.target.name === 'structureSystem' && raw.structureSystem === 'strutted') raw.variableDepth = true;
+      // 0.10.0: a slab for the span of a buried frame; long spans and a high deck for a cable-stayed bridge.
+      if (e.target.name === 'structureSystem' && raw.structureSystem === 'buried') {
+        raw.slabDepth = Math.max(0.4, Math.min(1.5, Number((longest / 16).toFixed(1))));
+        raw.elevation = Math.max(raw.elevation, Math.max(...raw.spans.map(span => span.elevation)) + raw.fillDepth + raw.slabDepth + 2.5);
+      }
+      if (e.target.name === 'structureSystem' && raw.structureSystem === 'cable' && longest < 60) {
+        const old = raw.spans,
+          middle = old[Math.floor(old.length / 2)];
+        raw.spans = [70, 160, 70].map((length, k) => {
+          const span = { ...(k === 1 ? middle : k ? old.at(-1) : old[0]), length };
+          if (span.obstacle === 'water') Object.assign(span, { obstacle: k === 1 ? 'water' : 'land', width: k === 1 ? 120 : 20 });
+          return span;
+        });
+        raw.elevation = Math.max(raw.elevation, 16);
+        raw.sceneWidth = Math.max(raw.sceneWidth, 300);
+        raw.depth = Math.max(raw.depth, 1.8);
+      }
+      if (e.target.name === 'deckType') {
+        for (const key of ['leftRailing', 'rightRailing'])
+          if (raw.deckType === 'timber') raw[key] = 'timber';
+          else if (raw[key] === 'timber') raw[key] = '201';
+        raw.crossfall = raw.deckType === 'timber' ? 'flat' : 'crown';
+      }
+      if (e.target.name === 'material' && raw.material === 'tbeam') {
+        raw.depth = Math.max(0.6, Math.min(2.2, Math.round((longest / 15) * 20) / 20));
+        raw.overhang = Math.min(1.1, raw.width / 4);
+        raw.girders = Math.max(2, Math.round((raw.width - 2 * raw.overhang) / 2.3) + 1);
+        raw.pierDepth = Math.max(raw.pierDepth, raw.depth);
+      }
       // 0.6.6: a truss is a footbridge: open it with sensible proportions; each truss type has its own height.
       if (e.target.name === 'structureSystem' && raw.structureSystem === 'truss') {
         raw.width = Math.min(Math.max(raw.width, 3.5), 6);
@@ -2257,7 +2359,7 @@ form.addEventListener('change', async e => {
       }
       if (e.target.name === 'trussType') raw.trussHeight = raw.trussType === 'pony' ? 1.8 : 4.2;
       // Leaving the concrete box: back to a regular girder layout.
-      if (e.target.name === 'material' && config.material === 'psbox' && ['concrete', 'steel'].includes(raw.material)) {
+      if (e.target.name === 'material' && ['psbox', 'tbeam'].includes(config.material) && ['concrete', 'steel'].includes(raw.material)) {
         raw.overhang = 1.2;
         raw.girders = Math.max(3, Math.round((raw.width - 2.4) / (raw.material === 'concrete' ? 2.6 : 2.8)) + 1);
         raw.depth = raw.material === 'concrete' ? 1.4 : Math.min(raw.depth, 2.4);

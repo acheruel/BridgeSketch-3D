@@ -73,6 +73,8 @@ export function makeMaterials(onLoad = () => {}) {
     tree: material('#446c58'),
     treeLight: material('#658f67'),
     trunk: material('#655849'),
+    // 0.10.0: sawn timber (timber.mjs); the vertex colours carry the tint of each board.
+    timber: new T.MeshStandardMaterial({ color: '#cdc1b1', roughness: 0.86, metalness: 0, vertexColors: true }),
     building: material('#b9c6c9'),
     roof: material('#728891'),
     vehicle: material('#c85b4d', 0.5, 0.15),
@@ -114,6 +116,9 @@ export function makeMaterials(onLoad = () => {}) {
     m.stone.roughnessMap = load('riprap_rough.webp');
     m.stone.normalScale.setScalar(0.8);
     m.stone.userData.textureMetres = 2;
+    m.timber.map = load('timber-color.webp', true);
+    m.timber.normalMap = load('timber-normal.webp');
+    m.timber.normalScale.setScalar(0.9);
     m.edge.map = m.concrete.map;
     m.edge.normalMap = m.concrete.normalMap;
     m.edge.roughnessMap = m.concrete.roughnessMap;
