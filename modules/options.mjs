@@ -79,13 +79,16 @@ export function linkConfig(c) {
 
 // Settings that have no effect on either of two bridges, left out of the comparison.
 const ONLY = {
-  buried: ['fillDepth'], cable: ['cablePlanes', 'cablePattern', 'pylonShape', 'cableSpacing', 'pylonRatio'], strutted: ['strutAngle'],
+  buried: ['fillDepth'], cable: ['cablePlanes', 'cablePattern', 'pylonShape', 'cableSpacing', 'pylonRatio', 'cableColor',
+    'pylonMaterial', 'pylonSection', 'pylonAcross', 'pylonAlong', 'pylonPierMaterial', 'pylonPierSection', 'pylonPierAcross', 'pylonPierAlong'], strutted: ['strutAngle'],
   arch: ['archType', 'archMaterial', 'archSpan', 'archRise'], truss: ['trussType', 'trussPattern', 'trussPanel', 'trussHeight', 'trussBraceSpacing'],
 };
 const uses = (c, key) => {
   for (const [system, keys] of Object.entries(ONLY)) if (keys.includes(key)) return c.structureSystem === system;
   if (key === 'slabDepth') return c.material === 'slab';
   if (['depth', 'girders', 'overhang'].includes(key)) return c.material !== 'slab';
+  if (key === 'steelColor' && c.structureSystem === 'cable' && [c.pylonMaterial, c.pylonPierMaterial].includes('steel')) return true;
+  if (key === 'timberFinish') return c.deckType === 'timber';
   if (['steelColor', 'fasciaColor', 'web', 'frameSpacing'].includes(key)) return c.material === 'steel' || c.material === 'box';
   if (['boxTopWidth', 'boxBottomWidth'].includes(key)) return c.material === 'box';
   if (key === 'psboxCount') return c.material === 'psbox';

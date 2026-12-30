@@ -695,7 +695,7 @@ const cosmeticKeys = new Set([
   'version', 'name', 'steelColor', 'fasciaColor', 'barrierType', 'leftRailing', 'rightRailing', 'sidewalkRailing',
   'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity', 'truckShare',
   'waterStyle', 'skyMode', 'renderQuality', 'fog', 'weather', 'background', 'timeOfDay', 'timeFlow', 'trainStyle',
-  'options', 'phases', 'centreLine', 'concreteFinish', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
+  'options', 'phases', 'centreLine', 'concreteFinish', 'timberFinish', 'cableColor', 'pylonMaterial', 'pylonPierMaterial', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
   // Pier details: the meadow clearance around supports depends only on the support lines.
   'pierType', 'columns', 'columnShape', 'columnDiameter', 'columnThickness', 'columnSpread', 'bentWidth',
   'bentThickness', 'bentEndThickness', 'bentTaperStart', 'hammerheadWidth', 'hammerheadThickness', 'wallThickness',

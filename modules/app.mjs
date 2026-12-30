@@ -36,12 +36,12 @@ import {
   isBuried,
   isFrame,
   isTimber,
+  plankDepth,
   longestSpan,
   SPAN_MIN,
 } from './geometry.mjs';
 import { psboxParts } from './systems.mjs';
 import { tbeamSection } from './sections.mjs';
-import { PLANK, STRIP } from './timber.mjs';
 import { profileCsv, profileTable, frenchNumber } from './road-profile.mjs';
 import { release } from './release.mjs';
 import { presets, makePreset } from './presets.mjs';
@@ -79,7 +79,7 @@ import { makeAmbient } from './ambient.mjs';
 import { setVehicleLights } from './vehicles.mjs';
 import { grassUniforms } from './grass.mjs';
 import { createPost } from './post.mjs';
-import { cloudShadow, concreteFinishes } from './materials.mjs';
+import { cloudShadow, concreteFinishes, stayColour, timberColours } from './materials.mjs';
 import { renderSettings, effectiveQuality, setGpuName, stepDownAuto, gpuInfo } from './quality.mjs';
 import { createHistory } from './history.mjs';
 import { createDemImport, saveOverlay, loadOverlay, clearOverlay } from './dem-ui.mjs';
@@ -180,7 +180,10 @@ const siteTerrain = () => {
   return found;
 };
 const draw = () => {
-  post.render(scene, camera, { strength: config.bloom ? tier().bloom : 0, ao: tier().ao ?? 0, paint: compare?.guest ? paintSides : worksShown() ? paintWorks : null });
+  // 0.11.0: grading and sun shafts, following the hour (applyTimeOfDay).
+  const { bloom, ao = 0, aoSamples, grade = 0, shaft = 0 } = tier(),
+    { golden = 0, daylight = 1, clear = 1 } = scene.userData;
+  post.render(scene, camera, { strength: config.bloom ? bloom : 0, ao, aoSamples, grade: grade * (0.35 + 0.65 * daylight), warmth: golden, sun: scene.userData.lights?.sun.position, shaft: shaft * clear * daylight * (0.12 + 0.6 * golden), shaftColor: scene.userData.lights?.sun.color, paint: compare?.guest ? paintSides : worksShown() ? paintWorks : null });
 };
 // Frame statistics for the Stats overlay and the Auto quality: loop rate, CPU time and GPU time (timer query).
 const perf = { frames: 0, since: 0, fps: 0, cpu: 0, gpu: null, lowSince: null, query: null, ext: null };
@@ -363,7 +366,7 @@ function refreshForm() {
   $('spanRows').innerHTML = config.spans
     .map(
       (span, i) =>
-        `<section class="span-row" ${i === activeSpan ? '' : 'hidden'}><h3>SPAN ${i + 1}</h3><label>Crossing<select data-span="${i}" data-key="obstacle">${['water', 'road', 'rail', 'land'].map(v => `<option value="${v}" ${span.obstacle === v ? 'selected' : ''}>${{ water: 'Water', road: 'Road', rail: 'Railway', land: 'Open ground · no crossing' }[v]}</option>`).join('')}</select></label><label>Vertical clearance · m${numInput({ span: i, key: 'clearance', min: '.3', max: 85, step: '.01', value: clearance(config, i).toFixed(2) })}</label><details ${crossingOpen[i] ? 'open' : ''}><summary>Crossing dimensions</summary><div class="field-grid">${[
+        `<section class="span-row" ${i === activeSpan ? '' : 'hidden'}><h3>Span ${i + 1}</h3><label>Crossing<select data-span="${i}" data-key="obstacle">${['water', 'road', 'rail', 'land'].map(v => `<option value="${v}" ${span.obstacle === v ? 'selected' : ''}>${{ water: 'Water', road: 'Road', rail: 'Railway', land: 'Open ground · no crossing' }[v]}</option>`).join('')}</select></label><label>Vertical clearance · m${numInput({ span: i, key: 'clearance', min: '.3', max: 85, step: '.01', value: clearance(config, i).toFixed(2) })}</label><details ${crossingOpen[i] ? 'open' : ''}><summary>Crossing dimensions</summary><div class="field-grid">${[
           ['width', 'Width · m', 2, config.structureSystem === 'cable' ? longestSpan(config) : 60],
           ['elevation', 'Elevation · m', -5, 15],
           ['angle', 'Crossing angle · °', 35, 145],
@@ -422,6 +425,14 @@ function syncEnabled() {
   $('buried-fields').hidden = !buried;
   $('cable-fields').hidden = !cable;
   $('pylon-shape-label').hidden = config.cablePlanes === 'central';
+  // 0.11.0: a steel tower or pier takes the steel colour, also under a concrete deck; the stays have their own colour.
+  const steelTower = cable && (config.pylonMaterial === 'steel' || config.pylonPierMaterial === 'steel'),
+    stay = stayColour(config);
+  form.elements.cableColor.value =
+    config.cableColor === 'white' || Object.hasOwn(steelFinishes, config.cableColor) ? config.cableColor : 'custom';
+  $('cablePicker').value = stay;
+  $('cablePicker').closest('.steel-custom').hidden = form.elements.cableColor.value !== 'custom';
+  $('timber-finish-label').hidden = !timber || config.material !== 'steel';
   form.elements.cablePlanes.disabled = config.trafficMode === 'cyclists';
   $('deck-type-label').hidden = config.material !== 'steel' || cable;
   form.elements.elevation.max = String(highestDeck(config));
@@ -456,9 +467,9 @@ function syncEnabled() {
   $('nebt-label').hidden = steel || slab || psbox;
   $('steel-depth-label').hidden = !steel && !psbox && !tbeam;
   $('slab-depth-label').hidden = !slab;
-  $('steel-color-controls').hidden = !steel;
-  $('group-steel-finish').hidden = !steel;
-  $('flange-note').hidden = !steel;
+  $('steel-color-controls').hidden = !steel && !steelTower;
+  $('fascia-controls').hidden = !steel || truss;
+  $('frame-spacing-field').hidden = !steel || truss;
   $('box-bottom-width-label')?.toggleAttribute('hidden', !box);
   for (const name of ['girders', 'overhang'])
     form.elements[name].disabled = slab || psbox || truss || (box && name === 'overhang');
@@ -508,12 +519,13 @@ function syncEnabled() {
   $('steelPicker').value = paint;
   $('steelHex').value = paint.toUpperCase();
   $('steel-swatch').style.background = paint;
+  // 0.11.0: a picker shows with « Custom colour » only
+  $('steelPicker').closest('.steel-custom').hidden = form.elements.steelColor.value !== 'custom';
   const fascia = config.fasciaColor === 'same' ? paint : (steelFinishes[config.fasciaColor] ?? config.fasciaColor);
   form.elements.fasciaColor.value =
     config.fasciaColor === 'same' || Object.hasOwn(steelFinishes, config.fasciaColor) ? config.fasciaColor : 'custom';
   $('fasciaPicker').value = fascia;
-  $('fasciaPicker').disabled = form.elements.fasciaColor.value !== 'custom';
-  $('fascia-swatch').style.background = fascia;
+  $('fasciaPicker').closest('.steel-custom').hidden = form.elements.fasciaColor.value !== 'custom';
   form.elements.columns.disabled = config.pierType !== 'bent';
   $('bent-settings').hidden = !cappedPier;
   form.elements.bentTaperStart.max = String(Math.max(0, config.width / 2 - 0.16));
@@ -566,7 +578,7 @@ function syncEnabled() {
   $('material-note').textContent = tbeam
     ? 'Rectangular beams cast in place with the slab · depth under the slab'
     : timber && !truss
-    ? 'Steel girders under transverse timber planks (150 mm), running strips under the wheels'
+    ? 'Steel girders under transverse timber planks'
     : truss
     ? `Two steel ${config.trussType} trusses (${config.trussPattern}); the deck rests on floor beams between the bottom chords`
     : psbox
@@ -622,39 +634,24 @@ function updateGroupMeta() {
       .filter(([, n]) => n)
       .map(([k, n]) => `${n} ${k === 'land' ? 'open' : k}`)
       .join(' · ');
+  // 0.11.0: one line per group of the regrouped panel (15 groups instead of 32).
+  const railings = c.leftRailing === c.rightRailing ? label('leftRailing') : `${c.leftRailing} / ${c.rightRailing}`;
   const meta = {
     'model-spans': `${count(c.spans.length, 'span')} · ${totalLength(c).toFixed(0)} m`,
-    'model-align': c.curved ? `Curved · R ${c.radius} m` : 'Straight',
-    'model-skew': `${c.skew}° · ${c.elevation} m`,
-    'model-phases': c.phases ? `${Math.min(c.phases.count, phaseLimit(c))} phases` : 'None',
-    'model-profile': c.profile === 'crest' ? `Crest ${c.rise} m` : `Grade ${c.grade} %`,
-    'deck-road': `${c.width} m · ${c.laneCount === 0 ? 'no lane' : count(c.laneCount, 'lane')}${c.trafficMode === 'cyclists' ? ' · cycling' : ''}`,
-    'deck-crossfall': label('crossfall'),
-    'deck-median': label('medianType'),
-    'deck-walk': c.sidewalkSide === 'none' ? 'None' : `${label('sidewalkSide')} · ${c.sidewalkWidth} m`,
-    'deck-rail': `${c.leftRailing} / ${c.rightRailing}`,
-    'deck-approach': label('approachBarrier'),
-    'deck-light': c.lighting === 'none' ? 'Off' : `${label('lighting')} · ${c.lightSpacing} m`,
-    'str-system': c.structureSystem === 'truss' ? `${label('trussType')} ${label('trussPattern')} truss` : label('structureSystem'),
-    'str-type': c.deckType === 'timber' ? 'Steel · timber deck' : label('material'),
-    'str-dim': c.material === 'slab' ? `${c.slabDepth} m` : c.material === 'concrete' ? `NEBT ${Math.round(c.depth * 1000)}` : `${c.depth} m`,
-    'str-depth': `${c.variableDepth ? 'Variable' : 'Constant'}${c.continuous ? ' · continuous' : ''}`,
-    'str-conc': label('concreteFinish'),
-    'str-steel': steelName(),
-    'sup-type': label('pierType'),
-    'sup-columns': `${c.pierType === 'bent' ? c.columns + ' × ' : ''}${label('columnShape').toLowerCase()}`,
-    'sup-cap': `${c.bentWidth} × ${c.bentThickness} m`,
-    'sup-wall': `${c.wallThickness} m`,
-    'sup-portal': c.portalBeam ? 'With tie beam' : 'No tie beam',
-    'sup-vshape': `${c.vAngle}° · ${c.vArmThickness} m`,
-    'sup-hammerhead': `${c.hammerheadWidth} × ${c.hammerheadThickness} m`,
-    'sup-abut': `${label('abutmentType')}${c.abutmentFinish === 'formliner' ? ' · formliner' : ''}${c.approachWalls === 'mse' ? ' · MSE' : ''}`,
-    'sup-slope': c.approachWalls === 'mse' ? 'n/a' : c.frontSlope ? 'Slope on' : 'Slope off',
+    'model-align': [c.curved ? `R ${c.radius} m` : 'Straight', c.skew ? `skew ${c.skew}°` : '', c.profile === 'crest' ? `crest ${c.rise} m` : `grade ${c.grade} %`].filter(Boolean).join(' · '),
+    'model-phases': !c.phases ? 'None' : phaseLimit(c) < 2 ? 'Deck too narrow' : `${Math.min(c.phases.count, phaseLimit(c))} phases`,
+    'deck-road': `${c.width} m · ${c.laneCount === 0 ? 'no lane' : count(c.laneCount, 'lane')}${c.medianType === 'none' ? '' : ' · median'}`,
+    'deck-rail': `${c.sidewalkSide === 'none' ? '' : 'Sidewalk · '}${railings}`,
+    'deck-light': `${c.trafficSpeed} km/h · ${c.lighting === 'none' ? 'no lights' : 'lights'}`,
+    'str-system': c.structureSystem === 'truss' ? `${label('trussType')} ${label('trussPattern')} truss` : c.structureSystem === 'girder' ? (c.deckType === 'timber' ? 'Steel · timber deck' : [...form.elements.material.options].find(o => o.value === c.material).textContent) : label('structureSystem'),
+    'str-cable': `${label('pylonMaterial')} · ${label('cablePattern').toLowerCase()}`,
+    'str-dim': `${c.material === 'slab' ? `${c.slabDepth} m` : c.material === 'concrete' ? `NEBT ${Math.round(c.depth * 1000)}` : `${c.depth} m`}${c.variableDepth ? ' · variable' : ''}${c.continuous ? ' · continuous' : ''}`,
+    'str-finish': [label('concreteFinish'), $('steel-color-controls').hidden ? '' : steelName()].filter(Boolean).join(' · '),
+    'sup-type': c.spans.length < 2 ? 'No pier' : label('pierType'),
+    'sup-abut': `${label('abutmentType')}${c.approachWalls === 'mse' ? ' · MSE' : ''}`,
     'site-cross': kinds,
-    'site-terrain': `${label('terrainShape')} · ${label('terrainMode')}`,
-    'site-env': `${label('environment')}${c.environment === 'rural' && c.forestDensity !== 1 ? ` · forest × ${c.forestDensity}` : ''}${c.groundGrass === false ? ' · no grass' : ''}`,
-    'site-river': label('waterStyle'),
-    'site-sky': `${label('skyMode')} · ${label('skyModel')}`,
+    'site-terrain': `${label('terrainShape')} · ${{ none: 'cut at its edge', ground: 'grass beyond', landscape: 'hills beyond' }[c.surroundings]}`,
+    'site-river': `${label('skyModel')} · ${label('skyMode').toLowerCase()}`,
   };
   for (const el of document.querySelectorAll('[data-meta]')) el.textContent = meta[el.dataset.meta] ?? '';
 }
@@ -676,6 +673,9 @@ function readForm() {
             ? Number(el.value)
             : el.value;
   }
+  // 0.11.0: « Custom colour » is the colour of its picker, whatever the field being edited (it used to be refused).
+  for (const [name, picker] of [['steelColor', 'steelPicker'], ['fasciaColor', 'fasciaPicker'], ['cableColor', 'cablePicker']])
+    if (raw[name] === 'custom') raw[name] = $(picker).value;
   if (raw.material === 'concrete' && !raw.curved) raw.depth = Number($('nebt').value) || 1.4;
   for (const el of form.querySelectorAll('[data-span]:not([data-key="clearance"])'))
     raw.spans[Number(el.dataset.span)][el.dataset.key] = isNum(el)
@@ -708,6 +708,7 @@ function applyTimeOfDay(hour, flowing = false) {
     daylight = T.MathUtils.smoothstep(elevation, -0.14, 0.22);
   const golden = Math.exp(-(((elevation - 0.1) / 0.12) ** 2)) * T.MathUtils.smoothstep(elevation, -0.13, 0);
   scene.userData.daylight = daylight;
+  scene.userData.golden = golden;
   const tint = (night, day, gold) =>
     new T.Color(night).lerp(new T.Color(day), daylight).lerp(new T.Color(gold), golden);
   const { hemi, sun, fill, rim } = scene.userData.lights;
@@ -715,18 +716,20 @@ function applyTimeOfDay(hour, flowing = false) {
   // Flowing time moves the sun by a few hundredths of a degree per step: its shadows are refreshed every 2 s.
   if (flowing) shadowFlow = true;
   else shadowDirty = true;
-  sun.color.copy(tint('#a9c7ed', '#fff3dd', '#ff9a68'));
-  sun.intensity = 0.4 + 2.8 * daylight - 0.35 * golden;
+  // 0.11.0: the sun carries the image: about four times the light of the sky on a face turned to it (it was twice), with the
+  // shade lit by the sky (blue, from the captured environment) and by the ground, not by lamps.
+  sun.color.copy(tint('#a9c7ed', '#fff0d6', '#ff9d5c'));
+  sun.intensity = 0.4 + 4.5 * daylight - 0.5 * golden;
   // No cast shadows at night: the residual "moonlight" key light fades its shadows out with the daylight
   // (a uniform: toggling castShadow would recompile every shader at dusk), and the shadow map is no
   // longer refreshed once they are gone (render loop).
   sun.shadow.intensity = T.MathUtils.smoothstep(daylight, 0.04, 0.3);
   hemi.color.copy(tint('#7186a8', '#e1efff', '#ffc98f'));
-  hemi.groundColor.copy(tint('#283844', '#687560', '#3d2930'));
-  hemi.intensity = 0.65 + 1.75 * daylight - 0.55 * golden;
+  hemi.groundColor.copy(tint('#283844', '#7d7a60', '#4a3426'));
+  hemi.intensity = 0.85 + 0.35 * daylight - 0.35 * golden;
   fill.color.copy(tint('#7293bf', '#c8ddfa', '#ffcfab'));
-  fill.intensity = 0.3 + 0.95 * daylight - 0.4 * golden;
-  rim.intensity = 0.15 + 0.55 * daylight + 0.15 * golden;
+  fill.intensity = 0.3 - 0.05 * daylight - 0.05 * golden;
+  rim.intensity = 0.15 + 0.1 * daylight + 0.25 * golden;
   sky?.update(daylight, golden, sun, new T.Vector3(solar.x, solar.skyY, solar.z));
   if (materials?.water) {
     const w = materials.water.userData.water,
@@ -753,10 +756,11 @@ function applyTimeOfDay(hour, flowing = false) {
     fill.intensity *= 0.7;
     hemi.intensity *= 0.9;
   }
+  scene.userData.clear = wet ? 0 : 1;
   sky?.uniforms && (sky.uniforms.overcast.value = wet ? 1 : 0);
   // Drifting cloud shadows with the dynamic sky, strongest in full daylight; soft under overcast skies.
   cloudShadow.strength.value =
-    config.skyMode === 'clouds' || wet ? (wet ? 0.18 : 0.42) * daylight * (1 - 0.6 * golden) : 0;
+    config.skyMode === 'clouds' || wet ? (wet ? 0.18 : 0.32) * daylight * (1 - 0.6 * golden) : 0;
   weather?.set(config.weather, daylight);
   // Ambient touches (0.6.0): birds by day, vehicle lamps after dusk, wet (glossier) road and concrete in rain.
   ambient?.set(daylight, golden, config.weather, scene.userData.birdCentre, config.birds !== false);
@@ -766,7 +770,7 @@ function applyTimeOfDay(hour, flowing = false) {
     materials.asphalt.roughness = rain ? 0.72 : 0.9;
     materials.asphalt.metalness = 0;
     materials.asphalt.envMapIntensity = rain ? 0.8 : 1;
-    materials.concrete.roughness = materials.edge.roughness = rain ? 0.62 : 0.88;
+    materials.concrete.roughness = materials.pierConcrete.roughness = materials.edge.roughness = rain ? 0.62 : 0.88;
   }
   // Stylised atmospheric haze: cool by day, peach at golden hour, deep blue at night (option).
   const radius = scene.userData.radius ?? 120,
@@ -779,7 +783,7 @@ function applyTimeOfDay(hour, flowing = false) {
     sky.uniforms.fogColor.value.copy(scene.fog.color).convertLinearToSRGB();
     sky.uniforms.fogAmount.value = wet ? 0.8 : config.fog ? 0.4 + 0.25 * golden : 0;
   }
-  renderer.toneMappingExposure = 0.9 + 0.28 * daylight - 0.13 * golden;
+  renderer.toneMappingExposure = 0.9 + 0.28 * daylight + 0.16 * golden; // 0.11.0: opens up as the sun gets low, like a camera
   tuneImagery();
   $('viewport').style.setProperty('--night-factor', `${((1 - daylight) * 100).toFixed(1)}%`);
   $('timeOfDay').value = hour;
@@ -902,8 +906,9 @@ function renderSection() {
     );
   // Concrete outlines carry the same 15 × 15 mm chamfers as the 3D model.
   const timber = isTimber(c),
-    timberTop = timber && c.trafficMode !== 'cyclists' && c.laneCount ? -STRIP : 0,
-    plankBottom = timber ? timberTop - (timberTop ? PLANK : 0.1) : -0.065 - c.deck;
+    timberTop = 0,
+    plank = timberColours[c.timberFinish],
+    plankBottom = timber ? -plankDepth(c) : -0.065 - c.deck;
   const concrete = (points, fill) => poly(chamferSection(points), concreteFinishes[c.concreteFinish] ?? fill);
   let drawing = `<line x1="${-half - 1}" x2="${half + 1}" y1="0" y2="0" stroke="#849596" stroke-width=".018" stroke-dasharray=".12 .1"/>`;
   if (buried) {
@@ -948,7 +953,7 @@ function renderSection() {
     }
     if (c.trussType === 'through')
       drawing += rectangle(-tu, tu, axis + c.trussHeight + 0.125, axis + c.trussHeight - 0.125, paint);
-    if (timber) drawing += rectangle(-inner, inner, timberTop, plankBottom, '#b99468');
+    if (timber) drawing += rectangle(-inner, inner, timberTop, plankBottom, plank);
     else drawing += concrete(
       [
         [-inner, -0.065],
@@ -1013,13 +1018,13 @@ function renderSection() {
             [b, beamTop + (c.material === 'box' ? xf(b) : xg)],
             [a, beamTop + (c.material === 'box' ? xf(a) : xg)],
           ],
-          timber ? '#a98a63' : '#c0bdb1',
+          timber ? plank : '#c0bdb1',
           undefined,
           false,
         );
       }
     }
-    if (timber) drawing += rectangle(-half, half, timberTop, plankBottom, '#b99468');
+    if (timber) drawing += rectangle(-half, half, timberTop, plankBottom, plank);
     else drawing += concrete(
       [
         [-half, -0.065],
@@ -1073,8 +1078,7 @@ function renderSection() {
           ) +
           // 0.9.0: turf of a grass median (unless paved over the bridge).
           (c.medianType === 'grass' && c.medianOnBridge !== 'paved' ? rectangle(road.medianMin + 0.15, road.medianMax - 0.15, 0.21, 0.15, '#6f8f4e') : '');
-  // 0.10.0: running strips of a timber deck, edge beams of a cable-stayed deck.
-  if (timberTop) for (const u of road.laneCenters) for (const side of [-1, 1]) drawing += rectangle(u + side * 0.92 - 0.5, u + side * 0.92 + 0.5, 0, timberTop, '#a98a63');
+  // 0.10.0: edge beams of a cable-stayed deck.
   if (c.structureSystem === 'cable' && c.cablePlanes === 'edges')
     for (const side of [-1, 1]) drawing += rectangle(side < 0 ? -half - 0.7 : half, side < 0 ? -half : half + 0.7, 0.08, plankBottom - 0.55, '#aba79a');
   for (const u of timber ? [] : road.laneEdges) drawing += rectangle(u - 0.04, u + 0.04, 0.012, 0.004, '#f5f2e7');
@@ -1092,8 +1096,8 @@ function renderSection() {
       return result;
     }
     if (type === 'timber') {
-      const base = raised ?? (timber ? timberTop : -0.065),
-        bar = (near, far, t, d) => rectangle(...[edge - side * near, edge - side * far].sort((p, q) => p - q), t, d, '#a98a63');
+      const base = raised ?? (timber ? 0 : -0.065),
+        bar = (near, far, t, d) => rectangle(...[edge - side * near, edge - side * far].sort((p, q) => p - q), t, d, plank);
       return (raised === null ? bar(0.25, 0.45, base + 0.32, base + 0.1) : '') + bar(0.02, 0.2, 1.06, base) + bar(0.2, 0.25, 0.6, 0.36) + bar(0.2, 0.25, 1, 0.76) + bar(-0.01, 0.27, 1.11, 1.06);
     }
     // No wheel curb on a raised sidewalk: posts are anchored in the sidewalk.
@@ -1196,7 +1200,7 @@ function renderSection() {
     bx = svgWidth - 300,
     escape = t => t.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
   const titleBlock = `<g font-size="12" fill="#17374b"><rect x="${bx}" y="492" width="280" height="92" fill="#fff" stroke="#17374b" stroke-width="1.2"/><line x1="${bx}" x2="${bx + 280}" y1="518" y2="518" stroke="#17374b"/><line x1="${bx}" x2="${bx + 280}" y1="540" y2="540" stroke="#8aa1a7"/><line x1="${bx}" x2="${bx + 280}" y1="562" y2="562" stroke="#8aa1a7"/><text x="${bx + 10}" y="510" font-size="13" font-weight="600">${escape(c.name || 'Unnamed option')}</text><text x="${bx + 10}" y="533">Transverse section · station ${s.toFixed(2)} m</text><text x="${bx + 10}" y="555">${escape(release.name)} v${release.version} · ${today}</text><text x="${bx + 10}" y="577">Dimensions in metres</text></g>`;
-  svg.innerHTML = `<title>Transverse deck section at station ${s.toFixed(2)} metres</title><g transform="translate(${svgWidth / 2} ${cy}) scale(${k} ${-k})">${drawing}</g><text x="30" y="54" fill="#17374b" font-size="22" font-weight="600">TRANSVERSE DECK SECTION</text><text x="30" y="83" fill="#557279" font-size="15">Station ${s.toFixed(2)} m · Deck ${c.width.toFixed(2)} m · ${truss ? `Steel ${c.trussType} truss, ${c.trussHeight.toFixed(2)} m` : c.material === 'box' ? 'Steel box' : c.material === 'steel' ? 'Steel plate' : c.material === 'slab' ? 'Concrete slab' : c.material === 'psbox' ? 'Prestressed concrete box' : c.material === 'tbeam' ? 'Concrete T-beams' : 'Concrete NEBT'} · Depth ${actualDepth.toFixed(2)} m</text><text x="30" y="575" fill="#557279" font-size="14">Looking toward bridge end · Left / right follow alignment</text>${dims}${titleBlock}`;
+  svg.innerHTML = `<title>Transverse deck section at station ${s.toFixed(2)} metres</title><g transform="translate(${svgWidth / 2} ${cy}) scale(${k} ${-k})">${drawing}</g><text x="30" y="54" fill="#17374b" font-size="22" font-weight="600">Transverse deck section</text><text x="30" y="83" fill="#557279" font-size="15">Station ${s.toFixed(2)} m · Deck ${c.width.toFixed(2)} m · ${truss ? `Steel ${c.trussType} truss, ${c.trussHeight.toFixed(2)} m` : c.material === 'box' ? 'Steel box' : c.material === 'steel' ? 'Steel plate' : c.material === 'slab' ? 'Concrete slab' : c.material === 'psbox' ? 'Prestressed concrete box' : c.material === 'tbeam' ? 'Concrete T-beams' : 'Concrete NEBT'} · Depth ${actualDepth.toFixed(2)} m</text><text x="30" y="575" fill="#557279" font-size="14">Looking toward the end of the bridge</text>${dims}${titleBlock}`;
 }
 // 0.6.4: span lengths under the Elevation view, a dimension chain like the Section drawing. Supports are projected
 // with the camera, so the chain follows pans and zooms; it sits below the lowest point of the structure.
@@ -1708,7 +1712,6 @@ function rebuild(raw, { resetCamera = false, refresh = false, noHistory = false,
       triangles +=
         ((o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
   });
-  $('triangles').innerHTML = `${(triangles / 1000).toFixed(1)}<small>k tris</small>`;
   renderProfile();
   updateHeading();
   syncTimePlay();
@@ -1972,10 +1975,10 @@ function driveFrame(dt) {
   camera.position.fromArray(pose.position);
   controls.target.fromArray(pose.target);
   camera.lookAt(controls.target);
-  const label = { road: 'ROAD', water: 'RIVER', rail: 'RAILWAY', land: 'GROUND' }[route.type];
+  const label = { road: 'Road', water: 'River', rail: 'Railway', land: 'Ground' }[route.type];
   $('drive-status').textContent =
     label +
-    ' VIEW · SPAN ' +
+    ' · span ' +
     (route.index + 1) +
     ' · ' +
     Math.round(((s + route.reach) / (2 * route.reach)) * 100) +
@@ -2183,16 +2186,16 @@ async function boot() {
     }
   }
   const intro = window.bridgeIntro;
-  intro?.progress(0.35, 'Growing the landscape\u2026');
+  intro?.progress(0.35, 'Loading the site');
   await new Promise(requestAnimationFrame);
   await update(config, { refresh: true, resetCamera: true });
-  intro?.progress(0.62, 'Lighting the scene\u2026');
+  intro?.progress(0.62, 'Loading the light');
   await new Promise(requestAnimationFrame);
   // Capture the sky lighting and compile every shader before the first frame (in parallel where the driver
   // supports it), so the launch sequence does not stall on a long first render.
   scene.environment = sky.environment(renderer, config.skyMode === 'clouds');
   envDirty = false;
-  intro?.progress(0.78, 'Compiling shaders\u2026');
+  intro?.progress(0.78, 'Preparing the view');
   try {
     await compileScene();
   } catch (e) {
@@ -2599,6 +2602,8 @@ form.addEventListener('change', async e => {
       if (e.target.name === 'steelColor' && raw.steelColor === 'custom') raw.steelColor = $('steelPicker').value;
       if (e.target.name === 'fasciaColor' && raw.fasciaColor === 'custom') raw.fasciaColor = $('fasciaPicker').value;
       if (e.target.id === 'fasciaPicker') raw.fasciaColor = $('fasciaPicker').value;
+      if (e.target.name === 'cableColor' && raw.cableColor === 'custom') raw.cableColor = $('cablePicker').value;
+      if (e.target.id === 'cablePicker') raw.cableColor = $('cablePicker').value;
       if (e.target.dataset.span !== undefined) {
         const index = Number(e.target.dataset.span),
           key = e.target.dataset.key;

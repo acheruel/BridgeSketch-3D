@@ -52,6 +52,7 @@ import {
   isCable,
   isFrame,
   isTimber,
+  plankDepth,
   pylonSupports,
 } from './geometry.mjs';
 import { addBuriedSlab, addBuriedWings } from './buried.mjs';
@@ -92,7 +93,7 @@ import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
 import { buildLighting } from './lighting.mjs';
 import { addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
-import { concreteFinishes } from './materials.mjs';
+import { concreteFinishes, stayColour, timberFinishes } from './materials.mjs';
 import { formlinerFace } from './formliner.mjs';
 import { createParts } from './parts.mjs';
 
@@ -153,9 +154,24 @@ export function applyFinishes(cfg, m) {
     mat.userData.weathered.value = finish === 'weathered' ? 1 : 0;
   };
   paint(m.steel, cfg.steelColor);
+  if (m.steelTower) paint(m.steelTower, cfg.steelColor);
   paint(m.steelFascia, cfg.fasciaColor === 'same' ? cfg.steelColor : cfg.fasciaColor);
   // Concrete colour changes preserve the existing diffuse, normal and roughness maps.
-  for (const mat of [m.concrete, m.edge]) mat.color.set(concreteFinishes[cfg.concreteFinish] ?? mat.userData.originalColor);
+  // 0.11.0: weathered look and maps of the dark concrete, tone of the timber, colour of the stays.
+  const aged = cfg.concreteFinish === 'dark',
+    maps = m.concrete.userData.maps?.(aged);
+  for (const mat of [m.concrete, m.pierConcrete, m.edge]) {
+    if (!mat) continue;
+    if (mat.userData.aged) mat.userData.aged.value = aged ? 1 : 0;
+    mat.color.set(concreteFinishes[cfg.concreteFinish] ?? mat.userData.originalColor);
+    if (maps && mat.map) {
+      mat.map = maps.map;
+      mat.normalMap = maps.normalMap;
+      mat.normalScale.setScalar(maps.scale);
+    }
+  }
+  m.timber?.color.set(timberFinishes[cfg.timberFinish] ?? timberFinishes.dark);
+  m.stay?.color.set(stayColour(cfg));
 }
 
 // site: false leaves out the terrain, water, vegetation and lighting (the IFC export needs the bridge only).
@@ -362,7 +378,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
     // 0.9.0: the slab of a rigid frame runs over the full thickness of its abutment walls (monolithic corner).
     const over = isFrame(c) ? ABUTMENT_SEAT / 2 : 0;
     if (timber) {
-      addTimberDeck(c, m, deck, haunches, pre.layout, i, a, b, truss ? null : Array.from({ length: c.girders }, (_, g) => -half + c.overhang + g * spacing(c)));
+      addTimberDeck(c, m, deck, haunches, i, truss);
     } else if (c.material === 'slab')
       structure.add(slabMesh(c, a - (i === 0 ? over : 0), b + (i === c.spans.length - 1 ? over : 0), m.concrete)).children.at(-1).name =
         `Solid slab span ${i + 1}`;
@@ -374,8 +390,10 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
     for (const [u0, u1] of timber ? [] : wearingStrips())
       addSweep(deck, a, b, rect(u0, u1, 0, -c.asphalt), c.laneCount ? m.asphalt : m.concrete).name = 'Wearing surface';
     addSidewalks(a, b);
-    // Edge barriers always continue past the abutments over the return walls, so the bridge spans never end a run.
-    for (const side of [-1, 1])
+    // Edge barriers continue past the abutments over the return walls, so the bridge spans never end a run. 0.11.0: except
+    // timber railings, which stop at the abutment supports.
+    for (const side of [-1, 1]) {
+      const stops = (side < 0 ? c.leftRailing : c.rightRailing) === 'timber';
       addBarrier(
         a,
         b,
@@ -384,8 +402,9 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
         side < 0 ? c.leftRailing : c.rightRailing,
         (side < 0 && pre.layout.left) || (side > 0 && pre.layout.right) ? sidewalkAt(side, side * half) : null,
         undefined,
-        { origin: L / 2, capStart: false, capEnd: false },
+        { origin: L / 2, capStart: stops && i === 0, capEnd: stops && i === c.spans.length - 1 },
       );
+    }
     if (c.sidewalkRailing !== 'none')
       for (const [side, on] of [
         [-1, pre.layout.left],
@@ -433,7 +452,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       // Level NEBT / I flanges and profile-following box flanges stay in contact with the concrete haunch.
       const haunchHeight = (_, s, v, uu) =>
         v > -0.5 ? profile(c, s) - c.asphalt - c.deck + crossAt(c, uu) : girderTop(c, i, s, u) + 1 + crossAt(c, c.material === 'box' ? uu : u);
-      // 0.10.0: T-beams are cast with the slab; the planks of a timber deck have their own nailing strips.
+      // 0.10.0: T-beams are cast with the slab; the planks of a timber deck lie on the girders.
       for (const side of c.material === 'tbeam' || timber ? [] : c.material === 'box' ? [-1, 1] : [0]) {
         const section = station => {
           const flange =
@@ -602,7 +621,8 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
         ).name = `Continuous girder ${g + 1}`;
     }
   });
-  part('supports', () => {
+  // 0.11.0: the supports are cast in panels: their concrete shows the joints of the formwork.
+  const supports = m => {
   // 0.6.8: on imported terrain each support stands on its own ground (footing 0.3 m under the lowest carved ground).
   const demEarths = imported ? ss.map((s, j) => supportEarth(c, s, j === 0 || j === ss.length - 1)) : null;
   const earthLevel = demEarths ? Math.min(...demEarths) : Math.min(-0.3, ...c.spans.map(s => s.elevation - 1));
@@ -719,7 +739,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
           Math.min(s, end),
           Math.max(s, end),
           rect(-half + ABUTMENT_SIDE, half - ABUTMENT_SIDE, 0, -1),
-          c.frontSlopeMaterial === 'stone' ? m.stone : c.frontSlopeMaterial === 'concrete' ? m.concrete : m.grass,
+          c.frontSlopeMaterial === 'stone' ? m.stone : c.frontSlopeMaterial === 'concrete' ? m.plainConcrete : m.grass,
           (_, station, v, u) => {
             if (v === 0) return top(station, u);
             if (!groundAt) return earth + 1;
@@ -858,7 +878,8 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       // abutment face and the backwall, so the girder ends and bearings are hidden in elevation.
       if (c.girderScreens && ['concrete', 'steel', 'box'].includes(c.material) && !truss)
         for (const side of [-1, 1]) {
-          const flange = c.material === 'concrete' ? 0.6 : c.material === 'box' ? c.boxTopWidth / 2 : 0.25,
+          const slabBottom = timber ? plankDepth(c) : c.asphalt + c.deck,
+            flange = c.material === 'concrete' ? 0.6 : c.material === 'box' ? c.boxTopWidth / 2 : 0.25,
             girderFace = half - c.overhang + flange + 0.03,
             outer = half - ABUTMENT_SIDE,
             inner = Math.min(outer - 0.12, Math.max(outer - 0.3, girderFace)),
@@ -870,7 +891,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
             chamferSection(side < 0 ? rect(-outer, -inner, 0, -1) : rect(inner, outer, 0, -1)),
             m.concrete,
             (_, station, v, u) =>
-              v > -0.5 ? profile(c, station) - c.asphalt - c.deck : seatAt(u) - 0.05 + 1 - crossAt(c, u),
+              v > -0.5 ? profile(c, station) - slabBottom : seatAt(u) - 0.05 + 1 - crossAt(c, u),
             2,
           );
           screen.name = 'Girder screen (cache-poutre)';
@@ -885,7 +906,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
                 at: t => [at(t).x, at(t).z],
                 out: t => [side * at(t).nx, side * at(t).nz],
                 bottom: () => seatAt(side * outer) - 0.05,
-                top: t => profile(c, supportStation(c, s0 + t, side * outer)) - c.asphalt - c.deck + crossAt(c, side * outer),
+                top: t => profile(c, supportStation(c, s0 + t, side * outer)) - slabBottom + crossAt(c, side * outer),
               },
               { band: 0.1, phase: j + side, name: 'Girder screen formliner' },
             );
@@ -1226,7 +1247,8 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       }
   });
   if (c.structureSystem === 'arch') addArch(c, m, structure, earthLevel, terrainSampler(c));
-  });
+  };
+  part('supports', () => supports({ ...m, plainConcrete: m.concrete, concrete: m.pierConcrete ?? m.concrete }));
   // Return-wall length behind each abutment corner (also the length of the bridge barrier on the approach).
   const wallLength = (end, side) => {
     const corner = pre.fills.corners.find(p => p.end === end && p.side === side);
@@ -1271,11 +1293,14 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
     // Edge protection per side: the bridge railing over the return wall, then the approach choice (continued
     // railings — pedestrian bridges: wheel curb + 20C —, W-beam guardrail or nothing).
     const bridgeType = side => (buried ? null : side < 0 ? c.leftRailing : c.rightRailing),
+      // 0.11.0: a timber railing ends at the support: from there on, the railing or guardrail of the approach.
+      stops = side => !buried && bridgeType(side) === 'timber',
+      wBeam = side => c.trafficMode !== 'cyclists' && (c.approachBarrier === 'guardrail' || (c.approachBarrier === 'extend' && stops(side))),
       approachType = side =>
-        c.approachBarrier === 'extend' ? (c.trafficMode === 'cyclists' && !truss ? '20C' : bridgeType(side)) : null,
+        c.approachBarrier === 'extend' && !wBeam(side) ? ((c.trafficMode === 'cyclists' && !truss) || stops(side) ? '20C' : bridgeType(side)) : null,
       // 0.10.0: a buried frame has no return walls: the approach protection starts at its end.
-      wallEnd = side => (buried ? end : end + dir * wallLength(end, side)),
-      inWall = (side, q) => !buried && (start ? q >= wallEnd(side) - 1e-6 : q <= wallEnd(side) + 1e-6),
+      wallEnd = side => (buried || stops(side) ? end : end + dir * wallLength(end, side)),
+      inWall = (side, q) => !buried && !stops(side) && (start ? q >= wallEnd(side) - 1e-6 : q <= wallEnd(side) + 1e-6),
       edgeType = (side, q) => (inWall(side, q) ? bridgeType(side) : approachType(side));
     // Pavement stops at the barrier or wheel-curb face: concrete, not asphalt, under curbs and barriers.
     const cuts = [...new Set([a, b, wallEnd(-1), wallEnd(1)].filter(q => q >= a && q <= b))].sort((p, q) => p - q);
@@ -1322,16 +1347,18 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       if (w1 > w0)
         addBarrier(w0, w1, side * half, side, bridgeType(side), raised, undefined, {
           origin: L / 2,
+          approach: true,
           capStart: start && !continues,
           capEnd: !start && !continues,
         });
       const [r0, r1] = start ? [a, Math.max(a, w)] : [Math.min(b, w), b];
       if (r1 - r0 < 0.05) continue;
-      if (c.approachBarrier === 'guardrail' && c.trafficMode !== 'cyclists')
+      if (wBeam(side))
         roadsideGuardrail(deck, m, c, r0, r1, side * (half - 0.05));
       else if (approachType(side))
         addBarrier(r0, r1, side * half, side, approachType(side), raised, undefined, {
           origin: L / 2,
+          approach: true,
           capStart: !start && !continues,
           capEnd: start && !continues,
         });

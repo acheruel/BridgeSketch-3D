@@ -1,7 +1,7 @@
 // BridgeSketch 3D · Bridge railings on curbs or sidewalks and roadside W-beam guardrails.
 import * as T from 'three';
 import { crossAt, frame, isTimber, profile, supportStation } from './geometry.mjs';
-import { STRIP, timberCurb, timberRailing } from './timber.mjs';
+import { timberCurb, timberRailing } from './timber.mjs';
 import { box, chamferSection, rect, sweep } from './sections.mjs';
 
 // Post stations on a fixed grid (every `spacing` m from `origin`), so posts keep their spacing across span joints
@@ -75,8 +75,9 @@ function bridgeRailing(parent, m, c, a, b, edge, side, type, baseOffset = null, 
     curb = wheelCurb(edge, side, c.asphalt);
   baseOffset ??= 0;
   // 0.10.0: timber railing, and timber curbs under every railing of a timber deck.
-  if (type === 'timber' || isTimber(c)) {
-    const deckTop = onSidewalk ? baseOffset : !isTimber(c) ? -c.asphalt : c.trafficMode === 'cyclists' || !c.laneCount ? 0 : -STRIP;
+  // 0.11.0: off the bridge (run.approach) the curb is concrete again.
+  if (type === 'timber' || (isTimber(c) && !run.approach)) {
+    const deckTop = onSidewalk ? baseOffset : !isTimber(c) ? -c.asphalt : 0;
     if (!onSidewalk) timberCurb(parent, m, c, a, b, type === 'timber' ? edge - side * 0.25 : edge - side * 0.08, side, deckTop);
     if (type === 'timber') return timberRailing(parent, m, c, a, b, edge, side, postStations(a, b, 2, run), deckTop);
   } else if (!onSidewalk) named(parent, sweep(c, a, b, chamferSection(curb), m.edge, (_, q) => surface(c, q)), 'Wheel curb');

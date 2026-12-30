@@ -34,7 +34,11 @@ const geometry = (attributes, index) => {
 // corners: the site outline in order [[x, z] × 4]; ground(x, z): the height function of the site; crossings: river, road and
 // railway of the procedural site (crossing() of terrain.mjs); bridges: [{ c, to }], every bridge of the site with the map from its own frame to this one; their roads carry on.
 // surround: true when ground() is only known inside the site (imported terrain).
+// 0.11.0: c.surroundings: 'none' (null: the model stops at the edge of its site), 'ground' (ground, river and roads only, the
+// default) or 'landscape' (woods and hills too).
 export function horizonData(c, { corners, ground, crossings = [], bridges = [], wiggle = () => 0, surround = false }) {
+  if (c.surroundings === 'none') return null;
+  const landscape = c.surroundings === 'landscape';
   const centre = corners.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]),
     edge = [];
   corners.forEach((p, i) => {
@@ -103,6 +107,7 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
     return Math.max(k, smoothstep(d, REACH * 0.75, REACH * 1.2));
   };
   const hills = (x, z, d) => {
+    if (!landscape) return 0;
     const n = 0.6 * noise(x / 620 + c.seed, z / 620) + 0.3 * noise(x / 260, z / 260 + c.seed) + 0.1 * noise(x / 90, z / 90);
     return smoothstep(d, 60, 1700) * (6 + 120 * smoothstep(n, 0.25, 0.85)) * lerp(0.25, 1, smoothstep(d, 200, 1100));
   };
@@ -252,7 +257,7 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
   }
   // Woods: clumps where the noise is high, denser with distance; none near the roads and the river.
   const trees = [],
-    total = Math.round(1900 * clamp(c.forestDensity ?? 1, 0, 2));
+    total = landscape ? Math.round(1900 * clamp(c.forestDensity ?? 1, 0, 2)) : 0;
   for (let i = 0, k = 0; i < total * 9 && trees.length < total; i++) {
     const a = hash(i, c.seed + 0.7) * Math.PI * 2,
       r = 24 + 850 * hash(i + 0.31, c.seed + 3.1) ** 1.5,

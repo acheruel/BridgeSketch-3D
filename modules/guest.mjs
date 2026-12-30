@@ -90,7 +90,7 @@ export function volumes({ model, dem }, materials, ground = 0) {
     key = JSON.stringify([rest, ground, dem && demKey(dem), model.root.position, model.root.rotation.y]);
   if (measured.has(key)) return measured.get(key);
   const out = { concrete: 0, steel: 0 },
-    kind = new Map([[materials.concrete, 'concrete'], [materials.edge, 'concrete'], [materials.steel, 'steel'], [materials.steelFascia, 'steel']]),
+    kind = new Map([[materials.concrete, 'concrete'], [materials.pierConcrete, 'concrete'], [materials.edge, 'concrete'], [materials.steel, 'steel'], [materials.steelFascia, 'steel']]),
     [a, b, c] = [new T.Vector3(), new T.Vector3(), new T.Vector3()],
     m = new T.Matrix4(),
     copy = buildBridge(model.config, materials, { site: false, guest: true, batch: false, dem, parts: {} });

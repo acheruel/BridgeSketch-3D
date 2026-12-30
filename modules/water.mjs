@@ -97,6 +97,8 @@ if(reflectionStrength>0.){
   vec2 ruv=rc.xy/rc.w+waterWorldNormal.xz*distortion;
   vec3 planar=texture2D(reflection,clamp(ruv,.001,.999)).rgb;
   vec2 inside=smoothstep(vec2(0.),vec2(.035),ruv)*smoothstep(vec2(1.),vec2(.965),ruv);
+  // 0.11.0: the captured sky is in display colours too (sky.mjs)
+  radiance=pow(max(radiance,vec3(0.)),vec3(mix(1.25,2.1,smoothstep(.1,.45,dot(radiance,vec3(.3,.5,.2))))))*1.15;
   radiance=mix(radiance,planar,reflectionStrength*inside.x*inside.y);
 }
 radiance*=1.35;

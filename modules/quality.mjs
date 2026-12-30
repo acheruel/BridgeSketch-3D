@@ -2,12 +2,13 @@
 // Auto reads the GPU name once (WEBGL_debug_renderer_info) for a first guess, then the viewer steps it down
 // when the measured frame rate stays low. Tiers set the reflection scale, shadow map, pixel-ratio cap, meadow
 // budget and the distances used by the tree and grass levels of detail.
-// 0.10.0: `ao` = strength of the contact shadows (post.mjs), High only.
+// 0.10.0: `ao` = strength of the contact shadows (post.mjs); 0.11.0: Medium has them too, with fewer samples. `grade` and
+// `shaft`: colour grading and sun shafts of the last pass.
 export const tiers = ['performance', 'balanced', 'high'];
 export const renderSettings = {
   performance: { reflection: 0, shadow: 2048, pixelRatio: 1, bloom: 0, treeNear: 40, grassNear: 16, grassFar: 55 },
-  balanced: { reflection: 0.5, shadow: 4096, pixelRatio: 1.25, bloom: 0.45, treeNear: 70, grassNear: 26, grassFar: 90 },
-  high: { reflection: 0.75, shadow: 4096, pixelRatio: 2, bloom: 0.55, ao: 0.85, treeNear: 120, grassNear: 45, grassFar: 150 },
+  balanced: { reflection: 0.5, shadow: 4096, pixelRatio: 1.25, bloom: 0.45, ao: 0.8, aoSamples: 8, grade: 1, shaft: 0.9, treeNear: 70, grassNear: 26, grassFar: 90 },
+  high: { reflection: 0.75, shadow: 4096, pixelRatio: 2, bloom: 0.55, ao: 0.9, aoSamples: 14, grade: 1, shaft: 1, treeNear: 120, grassNear: 45, grassFar: 150 },
 };
 let gpuName = '',
   guessed = null,

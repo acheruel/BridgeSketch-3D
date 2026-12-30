@@ -1,8 +1,8 @@
-// BridgeSketch 3D · 0.10.0: sawn timber. Planks of a steel-timber deck (platelage de madriers), running strips under the
-// wheels, nailing strips on the girders, timber curbs and timber railings. Every piece is a real board with its own
+// BridgeSketch 3D · 0.10.0: sawn timber. Planks of a steel-timber deck (platelage de madriers), timber curbs
+// and timber railings. Every piece is a real board with its own
 // place in the timber atlas (8 boards of 250 mm × 4 m) and its own tint; pieces are merged into one mesh per member.
 import * as T from 'three';
-import { crossAt, frame, girderTop, profile, supportStation } from './geometry.mjs';
+import { crossAt, frame, plankDepth, profile, stations, supportStation } from './geometry.mjs';
 
 const ROWS = 8;
 // Repeatable pseudo-random numbers from a board's position: the same deck at every rebuild.
@@ -96,24 +96,50 @@ function along(set, c, a, b, length, section, seed, offset = 0) {
     set.add(ring(c, cuts[k] + 0.0025, ...section), ring(c, cuts[k + 1] - 0.0025, ...section), seed + k * 1.618);
 }
 
-export const PLANK = 0.15, // transverse planks of a road deck
-  STRIP = 0.05; // longitudinal running planks under the wheels
-// Deck of one span: transverse planks, running strips under the wheels of every lane, nailing strips on the girders.
-export function addTimberDeck(c, m, deck, haunches, layout, i, a, b, girders) {
+// Deck of one span: transverse planks laid straight on the girders. 0.11.0: every plank is parallel to the others and
+// square to the road, whatever the skew of the supports: the first and the last ones are sawn along the end lines. No more
+// running strips along the road, no more nailing strips on the girders. A truss keeps joists across its floor beams.
+export function addTimberDeck(c, m, deck, haunches, i, truss) {
   const half = c.width / 2,
-    road = c.trafficMode !== 'cyclists' && layout.laneCenters.length > 0,
-    top = road ? -STRIP : 0,
-    thick = road ? PLANK : 0.1,
-    pitch = road ? 0.25 : 0.2,
+    ss = stations(c),
+    L = ss.at(-1),
+    thick = plankDepth(c),
+    pitch = thick > 0.12 ? 0.25 : 0.2,
     planks = boards(m.timber),
-    n = Math.max(1, Math.round((b - a) / pitch)),
-    step = (b - a) / n,
+    // Stations of the end lines of the deck at u: they move with u on skewed supports.
+    from = u => supportStation(c, 0, u),
+    to = u => supportStation(c, L, u),
+    first = Math.min(from(-half), from(half)),
+    last = Math.max(to(-half), to(half)),
+    n = Math.max(1, Math.round((last - first) / pitch)),
+    step = (last - first) / n,
     // Planks of 6 m at most: two or three pieces across a wide deck, joints staggered over the girders.
     pieces = Math.max(1, Math.ceil(c.width / 6.1));
+  // Part of [u0, u1] where station s lies on the deck: [near, far], or null. Both end lines are monotonic in u.
+  const on = (s, u0, u1) => {
+    let range = [u0, u1];
+    for (const inside of [u => s - from(u), u => to(u) - s]) {
+      const [a, b] = range,
+        [fa, fb] = [inside(a), inside(b)];
+      if (fa >= -1e-6 && fb >= -1e-6) continue;
+      if (fa < 0 && fb < 0) return null;
+      let [low, high] = fa < 0 ? [a, b] : [b, a]; // low is off the deck
+      for (let k = 0; k < 24; k++) {
+        const mid = (low + high) / 2;
+        if (inside(mid) < 0) low = mid;
+        else high = mid;
+      }
+      range = fa < 0 ? [high, b] : [a, high];
+    }
+    return range;
+  };
   for (let k = 0; k < n; k++) {
-    const s0 = a + k * step + 0.004,
-      s1 = a + (k + 1) * step - 0.004,
-      seed = i * 1009 + k,
+    const middle = first + (k + 0.5) * step;
+    // The planks run over the joints of the girders; each one is counted with the span it lies in.
+    if ((middle < ss[i] && i > 0) || (middle >= ss[i + 1] && i < c.spans.length - 1)) continue;
+    const s0 = first + k * step + 0.004,
+      s1 = first + (k + 1) * step - 0.004,
+      seed = k + 1009,
       lift = (hash(seed, 5) - 0.5) * 0.006,
       cuts = [-half];
     for (let j = 1; j < pieces; j++) cuts.push(-half + (c.width * j) / pieces + (k % 2 ? 0.6 : -0.6));
@@ -121,48 +147,39 @@ export function addTimberDeck(c, m, deck, haunches, layout, i, a, b, girders) {
     for (let j = 0; j < pieces; j++) {
       const u0 = cuts[j] + (j ? 0.003 : (hash(seed, 17) - 0.5) * 0.03),
         u1 = cuts[j + 1] - (j < pieces - 1 ? 0.003 : (hash(seed, 19) - 0.5) * 0.03),
-        end = u =>
+        a = on(s0, u0, u1),
+        b = on(s1, u0, u1);
+      if (!a && !b) continue;
+      // A plank cut to a point: its missing side shrinks to where the end line meets the end of the plank.
+      const tip = (s, other) => {
+          const u = Math.abs(other[0] - u0) < 1e-6 ? u0 : u1;
+          return [Math.max(from(u), Math.min(to(u), s)), u];
+        },
+        near = a ? [[s0, a[0]], [s0, a[1]]] : [tip(s0, b), tip(s0, b)],
+        far = b ? [[s1, b[0]], [s1, b[1]]] : [tip(s1, a), tip(s1, a)],
+        end = e =>
           [
-            [s0, top - thick],
-            [s1, top - thick],
-            [s1, top + lift],
-            [s0, top + lift],
-          ].map(([q, y]) => {
-            const s = supportStation(c, q, u),
-              f = frame(c, s, u);
+            [near[e], -thick],
+            [far[e], -thick],
+            [far[e], lift],
+            [near[e], lift],
+          ].map(([[s, u], y]) => {
+            const f = frame(c, s, u);
             return [f.x, profile(c, s) + crossAt(c, u) + y, f.z];
           });
-      planks.add(end(u0), end(u1), seed + j * 0.31);
+      planks.add(end(0), end(1), seed + j * 0.31);
     }
   }
-  deck.add(planks.mesh(`Timber deck planks span ${i + 1}`));
-  if (road) {
-    const strips = boards(m.timber);
-    layout.laneCenters.forEach((centre, lane) => {
-      for (const side of [-1, 1])
-        for (let k = 0; k < 5; k++) {
-          const u = centre + side * 0.92 + (k - 2) * 0.2;
-          along(strips, c, a, b, 4.9, [u - 0.097, u + 0.097, -STRIP, 0.004 * (hash(k, lane) - 0.5)], i * 97 + lane * 13 + side * 5 + k, 0.2 + ((k * 0.37 + lane * 0.2) % 0.8));
-        }
-    });
-    deck.add(strips.mesh(`Timber running strips span ${i + 1}`));
+  const mesh = planks.mesh(`Timber deck planks span ${i + 1}`);
+  if (mesh) deck.add(mesh);
+  if (!truss) return;
+  const joists = boards(m.timber),
+    count = Math.max(3, Math.round(c.width / 0.6));
+  for (let k = 0; k < count; k++) {
+    const u = -half + 0.12 + ((c.width - 0.24) * k) / (count - 1);
+    along(joists, c, ss[i], ss[i + 1], 4, [u - 0.06, u + 0.06, -c.asphalt - c.deck, -thick], i * 53 + u * 7);
   }
-  // Nailing strip on each girder (or joists across the floor beams of a truss).
-  const nailers = boards(m.timber);
-  const joists = Math.max(3, Math.round(c.width / 0.6));
-  for (const u of girders ?? Array.from({ length: joists }, (_, k) => -half + 0.12 + ((c.width - 0.24) * k) / (joists - 1)))
-    along(
-      nailers,
-      c,
-      a,
-      b,
-      4,
-      girders
-        ? [u - 0.14, u + 0.14, (s, v) => girderTop(c, i, s, u) - profile(c, s) + crossAt(c, u) - crossAt(c, v), top - thick]
-        : [u - 0.06, u + 0.06, -c.asphalt - c.deck, top - thick],
-      i * 53 + u * 7,
-    );
-  haunches.add(nailers.mesh(`Timber nailing strips span ${i + 1}`));
+  haunches.add(joists.mesh(`Timber joists span ${i + 1}`));
 }
 
 // Timber curb: a 200 × 220 mm beam on 100 mm blocks (water runs out under it), `u` = its outer face.

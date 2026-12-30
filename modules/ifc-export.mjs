@@ -11,7 +11,7 @@
 // Coordinates: the project frame of the road profile (File › Road profile…), metres, Z up; X east, Y north.
 import * as T from 'three';
 import { alignmentInverse, alignmentStation, stations, totalLength, steelFinishes } from './geometry.mjs';
-import { concreteFinishes } from './materials.mjs';
+import { concreteFinishes, stayColour, timberColours } from './materials.mjs';
 import { FRONT_FACE, projectFrame } from './road-profile.mjs';
 
 export const IFC_SCHEMAS = {
@@ -78,7 +78,7 @@ class StepWriter {
 const PROXY = [null, 'ELEMENT', 'ELEMENT'];
 const RULES = [
   // 0.10.0: timber decks, buried frames, cable-stayed bridges.
-  [/^Timber (deck planks|running strips|nailing strips)/, 'IfcSlab', ['FLOOR', 'FLOOR', 'FLOOR'], 'super'],
+  [/^Timber (deck planks|joists)/, 'IfcSlab', ['FLOOR', 'FLOOR', 'FLOOR'], 'super'],
   [/^Headwall/, 'IfcWall', [null, 'SOLIDWALL', 'RETAININGWALL'], 'sub'],
   [/^Stay cable/, 'IfcMember', [null, 'MEMBER', 'STAY_CABLE'], 'super'],
   [/^Stay anchorage/, 'IfcBuildingElementProxy', PROXY, 'super'],
@@ -131,11 +131,14 @@ const SCHEMA_INDEX = { IFC2X3: 0, IFC4: 1, IFC4X3: 2 };
 // Display colours (sRGB) by material key of the BridgeSketch materials.
 const MATERIAL_INFO = {
   concrete: { name: 'Concrete', colour: '#a5a397' },
+  pierConcrete: { name: 'Concrete', colour: '#a5a397' },
   edge: { name: 'Concrete', colour: '#aaa99e' },
   asphalt: { name: 'Asphalt', colour: '#30363a' },
   timber: { name: 'Timber', colour: '#a98a63' },
   steel: { name: 'Structural steel', colour: '#64707a' },
   steelFascia: { name: 'Structural steel', colour: '#64707a' },
+  steelTower: { name: 'Structural steel', colour: '#64707a' },
+  stay: { name: 'Stay cable', colour: '#d6dad8' },
   railing: { name: 'Galvanised steel', colour: '#9ba6a6' },
   guardrail: { name: 'Galvanised steel', colour: '#9da6a1' },
   sdc: { name: 'Painted steel', colour: '#d6dad8' },
@@ -311,9 +314,11 @@ const roleOf = name =>
 
 // Display colour of an element: the chosen steel paint and concrete finish rather than the lit material colour.
 function colourOf(c, mat, material) {
-  if (mat === 'steel') return steelFinishes[c.steelColor] ?? c.steelColor;
+  if (mat === 'steel' || mat === 'steelTower') return steelFinishes[c.steelColor] ?? c.steelColor;
   if (mat === 'steelFascia') return c.fasciaColor === 'same' ? (steelFinishes[c.steelColor] ?? c.steelColor) : (steelFinishes[c.fasciaColor] ?? c.fasciaColor);
-  if (mat === 'concrete' || mat === 'edge') return concreteFinishes[c.concreteFinish] ?? MATERIAL_INFO.concrete.colour;
+  if (mat === 'timber') return timberColours[c.timberFinish];
+  if (mat === 'stay') return stayColour(c);
+  if (mat === 'concrete' || mat === 'pierConcrete' || mat === 'edge') return concreteFinishes[c.concreteFinish] ?? MATERIAL_INFO.concrete.colour;
   return MATERIAL_INFO[mat]?.colour ?? (material?.color ? '#' + material.color.getHexString() : '#a5a397');
 }
 

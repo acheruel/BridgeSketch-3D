@@ -1,4 +1,4 @@
-/* BridgeSketch 3D · 0.6.1 interface. Design tokens follow the QuickerBridge overhaul. */
+/* BridgeSketch 3D · 0.11.0 interface. Design tokens follow the QuickerBridge overhaul. */
 :root {
   font-family: 'Segoe UI', Arial, sans-serif;
   color: #17374b;
@@ -127,13 +127,6 @@ button.primary:hover:not(:disabled) {
   padding: 3px 5px;
   border-radius: 4px;
   color: var(--mint);
-}
-.brand small {
-  display: block;
-  font-size: 0.74rem;
-  color: #a6c2ce;
-  letter-spacing: 0.3px;
-  margin-top: 4px;
 }
 .header-right {
   display: flex;
@@ -366,13 +359,6 @@ button.primary:hover:not(:disabled) {
   background: #f7fafb;
   white-space: nowrap;
 }
-.menu-foot {
-  padding: 6px 10px 3px;
-  font-size: 0.68rem;
-  color: var(--muted);
-  border-top: 1px solid var(--line);
-  margin-top: 4px;
-}
 
 /* Restore strip */
 #restore-bar {
@@ -474,25 +460,21 @@ button.primary:hover:not(:disabled) {
   border-top: 1px solid var(--line);
 }
 .parameter-panel {
-  padding: 14px 16px 16px;
+  padding: 0 0 16px;
 }
 
 /* Collapsible parameter groups (all folded on load) */
 .input-group {
-  margin: 0 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--paper);
-  overflow: hidden;
+  /* 0.11.0: a flat list separated by lines, no card inside the panel card */
+  border-bottom: 1px solid var(--line);
 }
 .input-group > summary {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 12px 16px;
   cursor: pointer;
   list-style: none;
-  background: var(--head-fill);
   user-select: none;
 }
 .input-group > summary::-webkit-details-marker {
@@ -518,17 +500,13 @@ button.primary:hover:not(:disabled) {
 .input-group > summary:focus-visible {
   outline-offset: -3px;
 }
-.input-group[open] > summary {
-  border-bottom: 1px solid var(--line);
-}
 .group-title {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
   color: var(--ink);
 }
 .group-meta {
@@ -544,12 +522,22 @@ button.primary:hover:not(:disabled) {
   opacity: 0.6;
 }
 .group-body {
-  padding: 12px 12px 4px;
+  padding: 4px 16px 8px;
+}
+/* 0.11.0: parts of a group: a line and a plain title */
+.group-body .sub {
+  margin: 10px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink);
 }
 
 /* Fields: label above, compact density */
 .group-body > label,
-.group-body > div > label {
+.group-body > div > label,
+.group-body .field-grid > label {
   margin-bottom: 12px;
 }
 label {
@@ -725,18 +713,13 @@ input[type='checkbox'] {
 
 /* Crossing rows (generated) */
 .span-row {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: #fff;
-  margin-top: 4px;
-  margin-bottom: 12px;
+  margin: 4px 0 12px;
 }
 .span-row h3 {
   margin: 0 0 12px;
-  font-size: 0.78rem;
-  letter-spacing: 0.06em;
-  color: var(--teal);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink);
 }
 .span-row > label {
   margin: 10px 0;
@@ -766,7 +749,7 @@ input[type='checkbox'] {
   border-radius: 10px;
   overflow: hidden;
   color: #e6f4f8;
-  background: radial-gradient(ellipse at 45% 12%, #5e7b8b 0%, #35566c 52%, #203d51 100%);
+  background: #35566c;
   border: 1px solid #537082;
 }
 #canvasHost {
@@ -786,12 +769,6 @@ canvas {
   left: 24px;
   pointer-events: none;
   text-shadow: 0 1px 6px #102d4150;
-}
-.eyebrow {
-  font-size: 0.68rem;
-  letter-spacing: 1.8px;
-  color: #a7d5d7;
-  font-weight: 650;
 }
 .view-heading h2 {
   font-size: 1.65rem;
@@ -822,10 +799,8 @@ canvas {
 }
 .ifc-schemas legend {
   margin-bottom: 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--muted);
 }
 .ifc-choice {
@@ -953,13 +928,19 @@ dialog {
 }
 dialog::backdrop {
   background: #051726aa;
-  backdrop-filter: blur(4px);
 }
 dialog form {
   padding: 26px;
 }
 dialog p {
   line-height: 1.6;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+#about ul {
+  margin: 6px 0 14px;
+  padding-left: 18px;
+  line-height: 1.5;
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -1006,9 +987,6 @@ dialog h2 {
   .topbar {
     padding: 0 14px;
   }
-  .brand small {
-    font-size: 0.65rem;
-  }
   .header-right {
     gap: 8px;
   }
@@ -1048,12 +1026,7 @@ dialog h2 {
   cursor: pointer;
 }
 #viewport:not(.section-view) {
-  background: radial-gradient(
-    ellipse at 45% 12%,
-    color-mix(in srgb, #5e7b8b, #172b46 var(--night-factor, 0%)) 0%,
-    color-mix(in srgb, #35566c, #0a1930 var(--night-factor, 0%)) 58%,
-    color-mix(in srgb, #203d51, #050d1d var(--night-factor, 0%)) 100%
-  );
+  background: color-mix(in srgb, #35566c, #0a1930 var(--night-factor, 0%));
 }
 
 .section-view #canvasHost {
@@ -1109,9 +1082,6 @@ dialog h2 {
   color: #17374b;
   text-shadow: none;
 }
-.section-view .eyebrow {
-  color: #007f78;
-}
 
 @media (max-width: 1250px) {
   #sectionHost {
@@ -1143,11 +1113,10 @@ dialog h2 {
 /* Launch sequence (intro.mjs) · 0.6.3: inline drawing, the solid bridge is the loading bar */
 .intro {
   position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #e6f4f8;
-  background: radial-gradient(ellipse at 50% 38%, #1d4660, #102d41 55%, #081a27);
+  background: #102d41;
   transition: opacity .35s;
 }
 .intro.leaving { opacity: 0; pointer-events: none; }
-.intro-grid { position: absolute; inset: 0; background-image: linear-gradient(#73e4c211 1px, transparent 1px), linear-gradient(90deg,#73e4c211 1px,transparent 1px); background-size: 40px 40px; }
 .intro-stage { position: absolute; inset: 0 0 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 2vh, 24px); padding: 0 16px; }
 .intro-art { position: relative; flex: none; width: min(1100px, 94vw, calc((100vh - 290px) * 1200 / 420)); min-width: 280px; aspect-ratio: 1200 / 420; }
 .intro-art svg { display: block; width: 100%; height: 100%; overflow: hidden; fill: none; stroke-linejoin: round; stroke-linecap: round; }
@@ -1155,7 +1124,7 @@ dialog h2 {
 .intro-fill { overflow: hidden; transition: transform 7s cubic-bezier(.08,.75,.12,1); will-change: transform; }
 .intro-fill-inner { transition: inherit; will-change: transform; }
 .intro.complete .intro-fill, .intro.complete .intro-fill-inner { transition-duration: .7s; transition-timing-function: ease-out; }
-.intro-front { position: absolute; top: 24%; bottom: 6%; right: 0; width: 2px; background: linear-gradient(#73e4c200, #b6fff0 30%, #b6fff0 75%, #73e4c200); box-shadow: 0 0 14px 3px #73e4c288; transition: opacity .5s; }
+.intro-front { position: absolute; top: 24%; bottom: 6%; right: 0; width: 2px; background: #b6fff0; transition: opacity .5s; }
 .intro.complete .intro-front { opacity: 0; }
 .intro-sketch svg { stroke: #73e4c2; stroke-opacity: .32; stroke-width: 1.4; }
 .intro-sketch path { stroke-dasharray: 3000; stroke-dashoffset: 3000; animation: intro-draw 1.6s ease-out forwards; }
@@ -1169,22 +1138,20 @@ dialog h2 {
 .intro-art .ia-thin { stroke-width: 1; }
 .intro-art .ia-water { stroke: #8fd3ff; }
 .intro-art .ia-dim path { stroke: #9bb9c8; stroke-opacity: .7; stroke-width: 1; stroke-dasharray: none; animation: none; }
-.intro-art text { fill: #9bb9c8; stroke: none; font-size: 15px; font-weight: 600; letter-spacing: .2em; text-anchor: middle; }
+.intro-art text { fill: #9bb9c8; stroke: none; font-size: 15px; font-weight: 600; text-anchor: middle; }
 .intro-fill .ia-dim { display: none; }
 .intro-brand { text-align: center; }
 .intro-brand h1 { margin: 0; font-size: clamp(30px,4.4vw,54px); font-weight: 300; letter-spacing: .02em; line-height: 1.2; }
 .intro-brand h1 span { font-weight: 700; color: #73e4c2; }
 .intro-brand h1 em { font-style: normal; font-weight: 400; color: #73e4c2; }
-.intro-brand p { margin: 8px 0 18px; color: #a9c4d1; letter-spacing: .08em; }
-.intro-brand p.intro-author { margin: -10px 0 16px; color: #73e4c2; font-size: 13px; letter-spacing: .16em; }
-.intro-status { color: #9bb9c8; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+.intro-brand p { margin: 8px 0 18px; color: #a9c4d1; }
+.intro-brand p.intro-author { margin: 8px 0 16px; color: #a9c4d1; font-size: 14px; }
+.intro-status { color: #9bb9c8; font-size: 13px; }
 .intro-skip { position: absolute; right: 22px; bottom: 20px; background: transparent; color: #a9c4d1; border-color: #ffffff33; }
 .intro.reduced .intro-sketch path { animation: none; stroke-dashoffset: 0; }
 .intro.reduced .intro-fill, .intro.reduced .intro-fill-inner { transition-duration: .3s; }
 .scene-loading { position: absolute; inset: 0; z-index: 12; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #102d4166; color: #d6fff0; pointer-events: none; font-size: 13px; }
-.scene-loading img { animation: loading-bridge 1.4s ease-in-out infinite; will-change: transform; }
-@keyframes loading-bridge { 50% { transform: translateY(-6px) rotate(-6deg); } }
-@media (prefers-reduced-motion: reduce) { .scene-loading img { animation: none; } }
+.scene-loading img { }
 
 /* Stats overlay: frame rate, CPU / GPU time, draw calls, triangles and quality tier (bottom centre, 0.5.6). */
 
@@ -1199,7 +1166,6 @@ dialog h2 {
   .topbar {
     padding: 0 12px;
   }
-  .brand small,
   .release-info {
     display: none;
   }
@@ -1230,8 +1196,7 @@ dialog h2 {
     font-size: 1.05rem;
     margin: 2px 0;
   }
-  .view-heading p,
-  .eyebrow {
+  .view-heading p {
     display: none;
   }
 }
@@ -1256,7 +1221,6 @@ dialog h2 {
 /* Focus keeps one exit button and gives the scene the whole window. */
 .brand img { width: 24px; height: 24px; }
 .brand h1 { font-size: 1.12rem; letter-spacing: -0.4px; white-space: nowrap; }
-.brand small { display: none; }
 
 /* 0.6.1 · hover states on dark overlays and teal buttons (the generic light hover would hide their text). */
 
@@ -1504,10 +1468,8 @@ body.panel-collapsed .panel-toggle {
   padding: 0 11px;
   border: 1px solid #ffffff2e;
   border-radius: 9px;
-  background: #0f2a3dcc;
+  background: #102d41f2;
   color: #e3f1f4;
-  backdrop-filter: blur(10px) saturate(1.2);
-  box-shadow: 0 4px 14px #04101d40;
   font-size: 0.8rem;
   font-weight: 600;
   white-space: nowrap;
@@ -1538,9 +1500,7 @@ body.panel-collapsed .panel-toggle {
   padding: 3px;
   border: 1px solid #ffffff2e;
   border-radius: 9px;
-  background: #0f2a3dcc;
-  backdrop-filter: blur(10px) saturate(1.2);
-  box-shadow: 0 4px 14px #04101d40;
+  background: #102d41f2;
 }
 .view-switch button {
   display: inline-flex;
@@ -1615,11 +1575,9 @@ body.panel-collapsed .panel-toggle {
 }
 .dock-h {
   margin: 2px 2px 6px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink);
 }
 .dock-modes button {
   display: flex;
@@ -1677,10 +1635,8 @@ body.panel-collapsed .panel-toggle {
   padding: 0 10px 0 4px;
   border: 1px solid #ffffff2e;
   border-radius: 9px;
-  background: #0f2a3dcc;
+  background: #102d41f2;
   color: #e3f1f4;
-  backdrop-filter: blur(10px) saturate(1.2);
-  box-shadow: 0 4px 14px #04101d40;
 }
 .time-bar .time-sun {
   width: 16px;
@@ -1897,8 +1853,8 @@ body.panel-collapsed .panel-toggle {
   border-radius: 6px;
   background: #0b1f2ecc;
   color: #cdeee4;
-  font: 600 11.5px/1.4 ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  letter-spacing: 0.02em;
+  font: 600 12px/1.4 'Segoe UI', Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -2042,11 +1998,11 @@ body.sketchy-game #canvasHost {
   padding: 6px 12px 6px 6px;
   border: 1px solid #b9e3a3;
   border-radius: 12px;
-  background: linear-gradient(160deg, #f1fbe9, #e1f5d3);
+  background: #eef6e8;
   text-align: left;
 }
 .frog-play:hover:not(:disabled) {
-  background: linear-gradient(160deg, #e6f8d9, #d2efbf);
+  background: #dff0d3;
 }
 .frog-play img {
   flex: none;
@@ -2135,7 +2091,7 @@ body.sketchy-game #canvasHost {
 .zone-sel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .zone-sel-head small { color: var(--muted); font-size: 0.76rem; }
 .dem-tools[hidden] { display: none; }
-.dem-tools > span { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 2px; }
+.dem-tools > span { font-size: 0.7rem; color: var(--muted); margin-right: 2px; }
 .dem-tools button { padding: 5px 10px; }
 #dem-dialog button.danger:not(:disabled) { color: var(--err-ink); }
 .dem-tips { position: absolute; left: 8px; top: 8px; margin: 0; padding: 3px 8px; border-radius: 5px; background: #102d41cc; color: #fff; font-size: 0.7rem; pointer-events: none; max-width: calc(100% - 16px); }
@@ -2303,8 +2259,8 @@ body[data-editing='D'] .sidebar { box-shadow: inset 4px 0 0 #00785A; }
 /* 0.8.0: ground imagery picker (replaces the « Satellite image on the terrain » check box) */
 .dem-imagery { margin: -4px 16px 12px; padding: 9px 10px 10px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--head-fill); }
 .dem-imagery[hidden] { display: none; }
-.dem-imagery-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.dem-imagery-head small { font-weight: 500; letter-spacing: 0; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dem-imagery-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-size: 11.5px; font-weight: 700; color: var(--ink); }
+.dem-imagery-head small { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dem-buildings { display: flex; align-items: center; gap: 7px; font-size: 12.5px; }
 #dem-imagery-images:not([hidden]) + .dem-buildings { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
 .dem-buildings[hidden], #dem-imagery-images[hidden] { display: none; }

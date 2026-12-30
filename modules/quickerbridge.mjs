@@ -4,7 +4,7 @@
 // QuickerBridge validates a project strictly (no unknown field) and fills what is missing with its own defaults, so only
 // what BridgeSketch 3D knows is written: spans, continuity, girder section, slab and wearing-surface loads, and the
 // inputs of the simplified method (truck load fraction: girder count and spacing, overhang, carriageway, skew).
-import { roadLayout, spacing } from './geometry.mjs';
+import { plankDepth, roadLayout, spacing } from './geometry.mjs';
 import { tbeamWeb } from './sections.mjs';
 
 export const QB_URL = 'https://acheruel.github.io/QuickerBridge/';
@@ -83,7 +83,7 @@ export function toQuickerBridge(c, now = new Date()) {
   }
   // Permanent loads that follow from the geometry alone, on the tributary width of the analysed line.
   const dead = [];
-  if (c.deckType === 'timber') dead.push({ name: 'Timber deck 200 mm', w: round(TIMBER * 0.2 * tributary), stage: 'steel' });
+  if (c.deckType === 'timber') dead.push({ name: `Timber deck ${round(plankDepth(c) * 1000, 0)} mm`, w: round(TIMBER * plankDepth(c) * tributary), stage: 'steel' });
   else if (material === 'slab') dead.push({ name: `Slab ${round(c.slabDepth * 1000, 0)} mm`, w: round(CONCRETE * c.slabDepth), stage: 'steel' });
   else if (!['psbox', 'box', 'truss'].includes(material)) dead.push({ name: `Concrete slab ${round(c.deck * 1000, 0)} mm`, w: round(CONCRETE * c.deck * tributary), stage: 'steel' });
   if (material === 'tbeam') dead.push({ name: 'T-beam web', w: round(CONCRETE * tbeamWeb(c.depth) * c.depth), stage: 'steel' });
