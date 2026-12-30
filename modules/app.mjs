@@ -77,6 +77,7 @@ import { lightsOn } from './lighting.mjs';
 import { makeWeather } from './weather.mjs';
 import { makeAmbient } from './ambient.mjs';
 import { setVehicleLights } from './vehicles.mjs';
+import { exportMaterial, loadVehicles } from './vehicle-models.mjs';
 import { grassUniforms } from './grass.mjs';
 import { createPost } from './post.mjs';
 import { cloudShadow, concreteFinishes, stayColour, timberColours } from './materials.mjs';
@@ -2188,6 +2189,11 @@ async function boot() {
   const intro = window.bridgeIntro;
   intro?.progress(0.35, 'Loading the site');
   await new Promise(requestAnimationFrame);
+  // 0.12.0: the realistic vehicles (2 MB) come with the first model; on a slow connection the procedural ones stand in
+  // until they arrive.
+  const vehicles = loadVehicles();
+  if (!(await Promise.race([vehicles.then(() => true), new Promise(done => setTimeout(done, config.showTraffic ? 6000 : 0, false))])))
+    vehicles.then(loaded => loaded && update(config, { noHistory: true }));
   await update(config, { refresh: true, resetCamera: true });
   intro?.progress(0.62, 'Loading the light');
   await new Promise(requestAnimationFrame);
@@ -3091,6 +3097,7 @@ $('export-glb').onclick = async () => {
   button.disabled = true;
   label.textContent = 'Exporting…';
   let waterMaterial;
+  const vehicleMaterials = new Map();
   try {
     const { GLTFExporter } = await import('../vendor/GLTFExporter.js');
     // 0.8.0: with several bridges, the bridge being edited only (at the origin of the scene; A carries the site).
@@ -3114,6 +3121,7 @@ $('export-glb').onclick = async () => {
     const shadows = [];
     copy.traverse(o => {
       if (o.material?.isShaderMaterial || o.material?.userData.water) o.material = waterMaterial;
+      if (o.isMesh && !Array.isArray(o.material)) o.material = exportMaterial(o.material, vehicleMaterials) ?? o.material;
       if (o.name === 'Contact shadow' || o.material?.name === 'Contact shadow') shadows.push(o);
     });
     // Vehicle contact shadows are a viewport effect only.
@@ -3125,6 +3133,10 @@ $('export-glb').onclick = async () => {
     notify(`Model export failed: ${e.message}`, true);
   } finally {
     waterMaterial?.dispose();
+    for (const m of vehicleMaterials.values()) {
+      m.map.dispose();
+      m.dispose();
+    }
     button.disabled = false;
     label.textContent = 'Export GLB';
   }

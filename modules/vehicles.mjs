@@ -1,18 +1,22 @@
 import * as T from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { VEHICLE_BUILDERS, VEHICLE_SPECS, buildTractor } from './car-models.mjs';
+import { bodyMesh, hasBody, isBody, setBodyLights, setBodySpeed, vehicleBodies, wheelClock } from './vehicle-models.mjs';
+export { wheelClock } from './vehicle-models.mjs';
 
 // 0.6.6: procedural vehicles with realistic proportions (car-models.mjs) replace the Kenney Car Kit meshes.
-export const vehicleKinds = Object.freeze(['sedan', 'suv', 'hatchback', 'pickup', 'van', 'truck', 'semi', 'double']);
+export const vehicleKinds = Object.freeze(['sedan', 'suv', 'hatchback', 'pickup', 'van', 'truck', 'semi', 'double', 'bus']);
+// 0.12.0: one box truck in five is a school bus.
+const truckOrBus = (kind, index) => (kind === 'truck' && vehicleRandom(index, 21) < 0.2 ? 'bus' : kind);
 // Four of each ordinary vehicle for every road train.
 export function trafficKind(index, share = 31) {
   const slot = Math.abs(Math.trunc(index)) % 29;
   // 0.10.0: chosen share of trucks (31 % = the table below, as before). The digits of the index choose the vehicle.
   if (share !== 31) {
     const heavy = (((Math.abs(Math.trunc(index)) * 61) % 100) + 0.5) < share;
-    return heavy ? ['truck', 'semi', 'semi', 'truck', 'semi', 'double'][slot % 6] : vehicleKinds[slot % 5];
+    return heavy ? truckOrBus(['truck', 'semi', 'semi', 'truck', 'semi', 'double'][slot % 6], index) : vehicleKinds[slot % 5];
   }
-  return slot === 28 ? 'double' : vehicleKinds[slot % (vehicleKinds.length - 1)];
+  return slot === 28 ? 'double' : truckOrBus(vehicleKinds[slot % 7], index);
 }
 const surface = (color, roughness = 0.5, metalness = 0) => new T.MeshStandardMaterial({ color, roughness, metalness });
 
@@ -55,6 +59,7 @@ finishes.taillamp.emissive.set('#a52310');
 finishes.taillamp.emissiveIntensity = LAMPS.tail; // brake/tail lenses keep a faint glow by day
 // Night driving (0.6.0): headlamps and tail lamps glow after dusk (emissive only: no extra lights or passes).
 export function setVehicleLights(level) {
+  setBodyLights(level);
   bodyLights.head.value = LAMPS.head + 3.2 * level;
   bodyLights.tail.value = LAMPS.tail + 2.25 * level;
   finishes.headlamp.emissiveIntensity = LAMPS.head + 3.2 * level;
@@ -91,7 +96,7 @@ function bodyMaterial() {
 }
 export function mergeVehicle(group) {
   group.updateMatrixWorld(true);
-  const parts = group.children.filter(o => o.isMesh && !o.isInstancedMesh && !o.material.transparent && !o.material.map);
+  const parts = group.children.filter(o => o.isMesh && !isBody(o) && !o.isInstancedMesh && !o.material.transparent && !o.material.map);
   if (parts.length < 2) return;
   const geometries = parts.map(o => {
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(),
@@ -104,7 +109,9 @@ export function mergeVehicle(group) {
     for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'wheel'].includes(name)) g.deleteAttribute(name);
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.wheel) g.setAttribute('wheel', new T.BufferAttribute(new Float32Array(n * 4), 4));
+    const axle = g.attributes.wheel; // 0.12.0: the axles move with their part (dolly of the double)
     for (let i = 0; i < n; i++) {
+      if (axle.getZ(i) > 0) axle.setXY(i, axle.getX(i) + o.position.x, axle.getY(i) + o.position.y);
       color.set([m.color.r, m.color.g, m.color.b], i * 3);
       finish.set([m.roughness, m.metalness, m.clearcoat ? 1 : 0, lamp], i * 4);
     }
@@ -194,7 +201,7 @@ export function vehicleRandom(n, salt = 0) {
 // Shared, cached paint material for a vehicle; `seed` is any integer (the same seed always gives the same colour).
 // Commercial paints also carry the matching trailer and livery-stripe materials in userData.
 export function vehiclePaint(seed, type = 'sedan') {
-  const set = type === 'cyclist' ? 'cyclist' : ['van', 'truck', 'semi', 'double'].includes(type) ? 'commercial' : 'car',
+  const set = type === 'cyclist' ? 'cyclist' : ['van', 'truck', 'semi', 'double', 'bus'].includes(type) ? 'commercial' : 'car',
     weights = cumulativeWeights[set],
     r = vehicleRandom(seed, 11) * weights.at(-1);
   const index = Math.max(
@@ -234,7 +241,7 @@ const templates = new Map();
 export function vehicleDimensions(type) {
   if (type === 'cyclist') return { length: 1.75, width: 0.68, height: 1.8, halfLength: 0.95, halfWidth: 0.37 };
   const d =
-    type === 'double' ? { length: DOUBLE.length, width: 2.6, height: DOUBLE.height } : VEHICLE_SPECS[type === 'car' ? 'sedan' : type];
+    type === 'double' ? { length: DOUBLE_LENGTH, width: 2.6, height: DOUBLE.height } : VEHICLE_SPECS[type === 'car' ? 'sedan' : type];
   if (!d) throw new Error(`Unknown vehicle: ${type}`);
   return {
     length: d.length,
@@ -249,7 +256,6 @@ export function vehicleDimensions(type) {
 // 1 / tyre radius (0 = not a wheel) and the vehicle speed in m/s (set per vehicle by setWheelSpeed). The vertex
 // shader of the rubber, trim and metal finishes turns wheel parts about their axle by wheelClock × speed / radius;
 // wheelClock (seconds of moving traffic) advances in animateTraffic. No extra draw call, batching unchanged.
-export const wheelClock = { value: 0 };
 const DEFAULT_SPEED = 30 / 3.6;
 function rolling(shader) {
   shader.uniforms.wheelClock = wheelClock;
@@ -268,6 +274,10 @@ export const wheelPart = (geometry, x, y, R) => ((geometry.userData.wheel = [x, 
 // Speed (km/h) of a batched vehicle's wheels; the templates (unbatched vehicles) roll at 30 km/h.
 export function setWheelSpeed(vehicle, kmh) {
   for (const o of vehicle.children) {
+    if (isBody(o)) {
+      setBodySpeed(o, kmh);
+      continue;
+    }
     const a = o.geometry?.attributes.wheel;
     if (!a || o.userData.sharedGeometry) continue;
     for (let i = 0; i < a.count; i++) if (a.getZ(i) > 0) a.setW(i, kmh / 3.6);
@@ -320,6 +330,8 @@ function addPart(group, part, material, label) {
 // Double (train routier, 0.6.0): long-nose tractor with sleeper and two 8.2 m pup trailers joined by a converter
 // dolly; 18.0 m from the steer axle to the last axle, 4.15 m from the asphalt to the top of the trailers.
 export const DOUBLE = { length: 21.6, height: 4.15, frontAxle: 1.3, lastAxle: 19.3 };
+// 0.12.0: overall length of the realistic double; the procedural one (21.6 m) stays centred in it.
+const DOUBLE_LENGTH = 23.05;
 function buildDouble(put) {
   const L = DOUBLE.length,
     x = d => L / 2 - d; // distance from the front bumper → local x (+X forward)
@@ -381,8 +393,56 @@ function buildSemiTrailer(put) {
   box('metal', -6.56, 0.53, 0, 0.12, 0.16, 2.12); // underrun bar
 }
 
-export function createVehicleModel(type, paintMaterial, materials = {}) {
+// 0.12.0: realistic bodies (vehicle-models.mjs). `pick` (0–1) chooses among the bodies of a type: [upper limit, body].
+const BODIES = {
+  sedan: [[0.68, 'sedan'], [1, 'wagon']],
+  hatchback: [[1, 'hatchback']],
+  suv: [[0.4, 'suv'], [0.74, 'suv2'], [1, 'minivan']],
+  pickup: [[0.35, 'pickup'], [1, 'pickup2']],
+  van: [[1, 'van']],
+  truck: [[1, 'truck']],
+  bus: [[1, 'bus']],
+};
+const TRACTOR_LENGTH = 6.66,
+  TRAILER_LENGTH = 8.35;
+function dollyParts(put) {
+  put('trim', new T.BoxGeometry(1.9, 0.12, 0.25), 0.3, 0.7, 0);
+  put('trim', new T.BoxGeometry(1.3, 0.25, 1.9), -0.95, 0.9, 0);
+  for (const z of [-0.98, 0.98]) {
+    put('rubber', wheelPart(new T.CylinderGeometry(0.475, 0.475, 0.52, 20), 0, 0, 0.475), -0.95, 0.475, z, true);
+    put('metal', wheelPart(new T.CylinderGeometry(0.28, 0.28, 0.53, 16), 0, 0, 0.475), -0.95, 0.475, z, true);
+  }
+}
+function realVehicle(type, paint, materials, pick) {
+  const train = type === 'semi' || type === 'double',
+    name = train ? 'tractor' : (BODIES[type]?.find(([limit]) => pick < limit) ?? BODIES[type]?.at(-1))?.[1];
+  if (!name || !hasBody(...(train ? ['tractor', 'trailer'] : [name]))) return null;
+  const group = new T.Group(),
+    dimensions = vehicleDimensions(type);
+  group.name = type;
+  group.userData = { ...dimensions, source: 'CC0 model reworked in Blender', units: 'metres', forwardAxis: '+X' };
+  if (!train) {
+    const [length, height] = vehicleBodies[name].size;
+    Object.assign(group.userData, { length, height, body: name });
+    group.add(bodyMesh(name, paint));
+    return group;
+  }
+  const half = dimensions.length / 2,
+    livery = paint.userData.stripe ?? paint,
+    rear = -half + TRAILER_LENGTH / 2;
+  group.add(bodyMesh('tractor', paint, half - TRACTOR_LENGTH / 2), bodyMesh('trailer', livery, rear));
+  if (type === 'double') {
+    group.add(bodyMesh('trailer', livery, half - 5.2 - TRAILER_LENGTH / 2));
+    for (const part of bakedParts('dolly', dollyParts)) addPart(group, part, resolver(paint, materials), 'dolly').position.x = -half + TRAILER_LENGTH;
+  }
+  return group;
+}
+
+export function createVehicleModel(type, paintMaterial, materials = {}, pick = 0) {
   if (type === 'cyclist') return createCyclistModel(paintMaterial);
+  const real = realVehicle(type === 'car' ? 'sedan' : type, paintMaterial ?? finishes.paint, materials, pick);
+  if (real) return real;
+  if (type === 'bus') type = 'truck';
   if (type === 'double') {
     const group = new T.Group(),
       material = resolver(paintMaterial ?? finishes.paint, materials);
@@ -429,9 +489,10 @@ function roofParts(kind) {
 export function addRoofAccessory(group, type, r) {
   const spec = ROOF[type];
   if (!spec || r >= spec.chance) return null;
-  const mesh = new T.Mesh(roofParts(spec.kind), finishes.carrier);
+  const mesh = new T.Mesh(roofParts(spec.kind), finishes.carrier),
+    top = group.userData.body ? group.userData.height : 0;
   mesh.name = `${type} roof ${spec.kind === 'box' ? 'box' : 'rack'}`;
-  mesh.position.set(spec.x, spec.y, 0);
+  mesh.position.set(spec.x, spec.kind === 'box' && top ? top + 0.01 : spec.y, 0);
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.userData.sharedGeometry = true;
   group.add(mesh);

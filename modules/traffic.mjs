@@ -36,13 +36,13 @@ export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = 
   // Deterministic per-vehicle identity: curated paint (mostly white / black / grey / silver), small size variety,
   // occasional roof box or rack. All geometry and materials are shared between vehicles.
   const n = Math.floor(s * 3 + u * 7 + c.seed),
-    group = createVehicleModel(type, vehiclePaint(n, type), m);
+    group = createVehicleModel(type, vehiclePaint(n, type), m, vehicleRandom(n, 6));
   if (['sedan', 'suv', 'hatchback', 'pickup', 'van'].includes(type)) {
     const lateral = 0.99 + 0.025 * vehicleRandom(n, 2);
     group.scale.set(lateral, 0.965 + 0.065 * vehicleRandom(n, 3), lateral);
     addRoofAccessory(group, type, vehicleRandom(n, 4));
   }
-  if (type !== 'train') group.add(createContactShadow(dimensions.length, dimensions.width));
+  if (type !== 'train') group.add(createContactShadow(group.userData.length ?? dimensions.length, dimensions.width));
   const route = {
     s,
     u,

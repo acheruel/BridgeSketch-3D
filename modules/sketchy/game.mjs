@@ -7,7 +7,7 @@
 // camera, Sketchy, the HUD, the music and its own deck traffic (the scene's deck vehicles are hidden while it runs).
 import * as T from 'three';
 import { createSketchy } from './sketchy.mjs';
-import { createContactShadow, createVehicleModel, trafficKind, vehicleDimensions, vehiclePaint } from '../vehicles.mjs';
+import { createContactShadow, createVehicleModel, trafficKind, vehicleDimensions, vehiclePaint, vehicleRandom } from '../vehicles.mjs';
 import { positionVehicle } from '../traffic.mjs';
 import { alignmentStation, crossAt, frame, laneForward, profile, roadLayout, totalLength } from '../geometry.mjs';
 import { CURB_HEIGHT } from '../deck-profiles.mjs';
@@ -33,7 +33,7 @@ const HOP = { along: 1.6, time: 0.19, height: 0.45 },
   POWER_TIME = 5,
   SLOW_TIME = 5,
   SLOW = 0.35,
-  HEAVY = new Set(['truck', 'semi', 'double']),
+  HEAVY = new Set(['truck', 'semi', 'double', 'bus']),
   BEST_KEY = 'bridgesketch-sketchy-best',
   MUTE_KEY = 'bridgesketch-sketchy-mute';
 const rand = (a, b) => a + Math.random() * (b - a),
@@ -534,7 +534,7 @@ export function startSketchy(app) {
     for (let k = 0; k < 18; k++) {
       const type = cyclist ? 'cyclist' : trafficKind(seed++),
         dims = vehicleDimensions(type),
-        group = createVehicleModel(type, vehiclePaint(seed * 7 + i, type), app.materials);
+        group = createVehicleModel(type, vehiclePaint(seed * 7 + i, type), app.materials, vehicleRandom(seed * 7 + i, 6));
       if (type !== 'cyclist') group.add(createContactShadow(dims.length, dims.width));
       group.traverse(o => (o.castShadow = false));
       const v = {

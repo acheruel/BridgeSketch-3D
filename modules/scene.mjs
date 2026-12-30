@@ -90,6 +90,7 @@ import { barrierRail, bridgeRailing, roadsideGuardrail } from './railings.mjs';
 import { concreteBarrier, edgeWidth, isConcrete, sidewalkProfile, sidewalkTop } from './deck-profiles.mjs';
 import { bracingMember, webOffset, webStiffener } from './steel-details.mjs';
 import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
+import { vehicleBodies } from './vehicle-models.mjs';
 import { buildLighting } from './lighting.mjs';
 import { addTrees } from './trees.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
@@ -192,7 +193,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       ? createParts(
           cfg,
           reuse.previous,
-          [reuse.context ?? '', site, ownFills, variant, effectiveQuality(cfg.renderQuality), active ? [demKey(active), active.texture?.uuid, active.showImage, active.showBuildings] : ''].join('|'),
+          [reuse.context ?? '', Object.keys(vehicleBodies).length, site, ownFills, variant, effectiveQuality(cfg.renderQuality), active ? [demKey(active), active.texture?.uuid, active.showImage, active.showBuildings] : ''].join('|'),
           batch ? finishGroups : () => {},
         )
       : null,

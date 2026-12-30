@@ -2,7 +2,7 @@
 
 **Try it online:** [acheruel.github.io/BridgeSketch-3D](https://acheruel.github.io/BridgeSketch-3D/)
 
-Version 0.11.0 · 30 December 2026 · Anthony Chéruel
+Version 0.12.0 · 30 December 2026 · Anthony Chéruel
 
 BridgeSketch 3D is an interactive 3D bridge configurator that runs in the browser. Choose the spans, the deck, the supports and the site, then look at the result from above, from below or along the obstacle being crossed. It produces concept and presentation geometry, not structural design.
 
@@ -28,6 +28,7 @@ To host it yourself, serve this repository with any static web server.
 [MIT License](LICENSE) · © 2026 Anthony Chéruel. Third-party assets keep their own licences (CC0 or MIT):
 
 - **Kenney** (CC0): Train Kit, City Kit Suburban and City Kit Commercial.
+- **[mint.gg](https://mint.gg/free-3d-models)** (CC0): car, truck and bus models, reworked in Blender.
 - **Poly Haven, ambientCG, OpenGameArt** (CC0): concrete, asphalt, grass, bark and water textures.
 - **MIT:** [Three.js](https://github.com/mrdoob/three.js), [EZ-Tree](https://github.com/dgreenheck/ez-tree), CK42BB procedural stars and grass, Tw1ddle Sky-Shader.
 

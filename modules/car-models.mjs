@@ -11,11 +11,12 @@ import * as T from 'three';
 export const VEHICLE_SPECS = {
   sedan: { length: 4.78, width: 1.84, height: 1.45 },
   hatchback: { length: 4.3, width: 1.8, height: 1.47 },
-  suv: { length: 4.72, width: 1.92, height: 1.72 },
+  suv: { length: 5.1, width: 1.96, height: 1.84 }, // 0.12.0: the longest body of the type (minivan)
   pickup: { length: 5.82, width: 2.03, height: 1.95 },
   van: { length: 5.6, width: 2.05, height: 2.55 },
   truck: { length: 7.6, width: 2.45, height: 3.45 },
-  semi: { length: 13.3, width: 2.6, height: 3.9 },
+  semi: { length: 13.75, width: 2.6, height: 4.07 },
+  bus: { length: 10.2, width: 2.5, height: 3.24 },
 };
 
 // ---- Small helpers ------------------------------------------------------------------------------------------------
