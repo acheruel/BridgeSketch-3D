@@ -103,6 +103,9 @@ export const defaults = {
   sceneWidth: 140,
   // 0.7.2: density of the woods on the default terrain (1 = as before).
   forestDensity: 1,
+  // 0.11.0: what stands beyond the edge of the site: 'none' (the model stops there), 'ground' (the ground, the river and
+  // the roads carry on) or 'landscape' (with woods and hills).
+  surroundings: 'ground',
   // 0.8.0: grass tufts on the ground (off reads better over an aerial image).
   groundGrass: true,
   // 0.8.0: morning mist: 'none', 'valley' (low ground of the site) or 'water' (over the water).
@@ -140,6 +143,8 @@ export const defaults = {
   psboxCount: 1,
   // 0.10.0: deck of a steel bridge: concrete slab, or timber planks (acier-bois).
   deckType: 'concrete',
+  // 0.11.0: tone of the sawn timber: weathered and dark, or freshly sawn.
+  timberFinish: 'dark',
   // 0.10.0: buried frame (structureSystem 'buried', portique sous remblai): fill between the road surface and the slab.
   fillDepth: 1.5,
   // 0.10.0: cable-stayed bridge (structureSystem 'cable'): two edge planes or one central plane, stay pattern, pylon shape
@@ -149,6 +154,17 @@ export const defaults = {
   pylonShape: 'portal',
   cableSpacing: 10,
   pylonRatio: 0.24,
+  // 0.11.0: material and section of the towers (above the deck) and of the piers that carry them; a size of 0 follows the
+  // height of the tower. pylonPierSection 'same' = the shape of the tower. cableColor: 'white', a steel finish or a hex.
+  pylonMaterial: 'concrete',
+  pylonSection: 'rectangular',
+  pylonAcross: 0,
+  pylonAlong: 0,
+  pylonPierMaterial: 'concrete',
+  pylonPierSection: 'same',
+  pylonPierAcross: 0,
+  pylonPierAlong: 0,
+  cableColor: 'white',
   // 0.6.0: deck crossfall — crown (2 % each way from the crown line) or a uniform 2 / 3 / 4 % slope falling to
   // the left or right; crownOffset moves the crown (profile grade) line across the deck, 0 = deck centreline.
   crossfall: 'crown',
@@ -156,7 +172,7 @@ export const defaults = {
   crownOffset: 0,
   // Line between opposing directions: dashed yellow or a solid double yellow line.
   centreLine: 'dashed',
-  // Concrete surface: rough (Poly Haven), smooth formwork with panel joints and tie holes, or weathered.
+  // Concrete surface: cool grey, warm pale grey or dark (0.11.0: weathered, with formwork joints and water streaks).
   concreteFinish: 'light',
   // Concrete girder screens (cache-poutres) at the abutments, flush under the deck edge.
   girderScreens: true,
@@ -404,6 +420,9 @@ export const steelFinishes = {
   weathered: '#8B6047',
   blue: '#005686',
 };
+export const pylonSections = ['rectangular', 'octagonal', 'round'];
+// 0.11.0: a timber deck lies on the girders: 150 mm planks under traffic, 100 mm on a footbridge.
+export const plankDepth = c => (c.trafficMode === 'cyclists' || !c.laneCount ? 0.1 : 0.15);
 export const terrainBase = c => Math.min(-1.5, ...c.spans.map(s => s.elevation - 1.5));
 export const approachDrop = (c, s, base = terrainBase(c)) => Math.max(0.5, profile(c, s) - base - 0.17);
 export const approachToeOffset = (c, s, base = terrainBase(c)) => 2 * approachDrop(c, s, base);
@@ -477,6 +496,7 @@ export function validate(raw) {
   if (typeof c.timeFlow !== 'boolean') throw Error('Invalid time flow option.');
   if (!['clear', 'rain', 'snow', 'leaves'].includes(c.weather)) throw Error('Select the weather: clear, rain, snow or falling leaves.');
   if (!['none', 'valley', 'water'].includes(c.mist)) c.mist = 'none';
+  if (!['none', 'ground', 'landscape'].includes(c.surroundings)) c.surroundings = 'ground';
   if (
     !['vehicles', 'cyclists'].includes(c.trafficMode) ||
     !['natural', 'glossy'].includes(c.waterStyle) ||
@@ -491,7 +511,7 @@ export function validate(raw) {
     throw Error('Center line: enter an offset within the deck width.');
   if (!['dashed', 'double'].includes(c.centreLine)) throw Error('Select a dashed or double yellow centre line.');
   c.concreteFinish = { rough: 'light', formwork: 'light', weathered: 'warm' }[c.concreteFinish] ?? c.concreteFinish;
-  if (!['light', 'warm'].includes(c.concreteFinish)) throw Error('Select a concrete finish.');
+  if (!['light', 'warm', 'dark'].includes(c.concreteFinish)) throw Error('Select a concrete finish.');
   if (typeof c.girderScreens !== 'boolean') throw Error('Invalid girder screen option.');
   if (!['smooth', 'formliner'].includes(c.abutmentFinish)) throw Error('Select a smooth or formliner abutment finish.');
   if (!['atmosphere', 'stylised', 'physical'].includes(c.skyModel)) throw Error('Select a sky model.');
@@ -682,6 +702,17 @@ export function validate(raw) {
     !['portal', 'a'].includes(c.pylonShape)
   )
     throw Error('Cable-stayed bridge: select the stay planes, the stay pattern and the pylon shape.');
+  // 0.11.0: towers in concrete or steel, their sections, the colour of the stays.
+  if (![c.pylonMaterial, c.pylonPierMaterial].every(v => ['concrete', 'steel'].includes(v)))
+    throw Error('Select concrete or steel for the towers and their piers.');
+  if (!pylonSections.includes(c.pylonSection) || !['same', ...pylonSections].includes(c.pylonPierSection))
+    throw Error('Select a rectangular, octagonal or round section for the towers and their piers.');
+  for (const [k, name] of [['pylonAcross', 'Tower width'], ['pylonAlong', 'Tower length'], ['pylonPierAcross', 'Pier width'], ['pylonPierAlong', 'Pier length']])
+    if (typeof c[k] !== 'number' || !Number.isFinite(c[k]) || (c[k] !== 0 && (c[k] < 0.8 || c[k] > 20)))
+      throw Error(`${name}: enter 0.8 to 20 m, or 0 for an automatic size.`);
+  if (typeof c.cableColor === 'string' && /^#[0-9a-f]{6}$/i.test(c.cableColor)) c.cableColor = c.cableColor.toUpperCase();
+  if (!(c.cableColor === 'white' || Object.hasOwn(steelFinishes, c.cableColor) || /^#[0-9A-F]{6}$/.test(c.cableColor)))
+    throw Error('Select a colour for the stays.');
   if (isCable(c)) {
     if (!Array.isArray(c.spans) || c.spans.length < 2) throw Error('A cable-stayed bridge needs at least two spans.');
     if (c.curved) throw Error('A cable-stayed bridge is straight: turn off the horizontal curve.');
@@ -701,6 +732,7 @@ export function validate(raw) {
   }
   // 0.10.0: timber decks go with steel girders and trusses. Planks are flat from edge to edge, with a timber or steel
   // railing on a timber curb, and no concrete sidewalk or median.
+  if (!['dark', 'light'].includes(c.timberFinish)) c.timberFinish = 'dark';
   if (!['concrete', 'timber'].includes(c.deckType)) throw Error('Select a concrete or a timber deck.');
   if (isTimber(c) && (c.material !== 'steel' || isCable(c))) c.deckType = 'concrete';
   if (isTimber(c)) {
@@ -951,8 +983,10 @@ export function girderTop(c, i, s, u = 0) {
   // The conceptual beams follow the longitudinal profile. Level NEBT / I-girder flanges need a small
   // crossfall allowance so every point of the concrete haunch remains between 20 and 120 mm.
   const halfFlange = c.material === 'concrete' ? 0.6 : c.material === 'steel' ? 0.25 : 0,
-    offsets = [-halfFlange, 0, halfFlange].map(v => crossAt(c, u + v) - crossAt(c, u)),
-    haunch = Math.max(0.02 - Math.min(...offsets), Math.min(0.12 - Math.max(...offsets), c.haunch));
+    offsets = [-halfFlange, 0, halfFlange].map(v => crossAt(c, u + v) - crossAt(c, u));
+  // 0.11.0: the planks rest on the flange itself (no nailing strip any more), a few millimetres lower on a cross slope.
+  if (isTimber(c)) return profile(c, s) - plankDepth(c) - Math.max(...offsets.map(v => -v));
+  const haunch = Math.max(0.02 - Math.min(...offsets), Math.min(0.12 - Math.max(...offsets), c.haunch));
   return profile(c, s) - c.asphalt - c.deck - haunch;
 }
 export function clearance(c, i) {

@@ -3,7 +3,7 @@ import * as T from 'three';
 // One sky draw call: analytic day/sunset gradient, Mie sun halo and procedural drifting clouds.
 // The same material captures the image-based lighting, so ambient light and reflections follow the hour.
 const fragmentShader = `precision highp float;
-varying vec3 direction;uniform float time,daylight,golden,clouds,groundMix,sunDisk,fogAmount,overcast,model,night,milkyWay,skyExposure;uniform vec3 sunDirection,fogColor,trueSun,galaxyPole;
+varying vec3 direction;uniform float time,daylight,golden,clouds,groundMix,sunDisk,fogAmount,overcast,model,night,milkyWay,skyExposure,mirror;uniform vec3 sunDirection,fogColor,trueSun,galaxyPole;
 uniform sampler2D skyView;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
@@ -69,7 +69,10 @@ void main(){
     float thick=smoothstep(.5,.9,n);
     vec3 lit=mix(vec3(1.,.97,.93),vec3(1.,.66,.45),golden);
     vec3 shade=mix(vec3(.55,.60,.68),vec3(.46,.36,.48),golden);
-    vec3 cloudColor=mix(lit,shade,thick*.8)*mix(.2,1.,daylight);
+    // 0.11.0: relief: a second reading of the density a little towards the sun lights the near edge of each cloud and
+    // shades its far side.
+    float relief=cover>.01?clamp(.5+(n-fbm(p+normalize(s.xz+1e-4)*.2))*3.2,0.,1.):.5;
+    vec3 cloudColor=mix(lit,shade,clamp(thick*.5+(1.-relief)*.75-.12,0.,1.))*mix(.2,1.,daylight);
     cloudColor+=vec3(1.,.55,.3)*pow(max(mu,0.),6.)*golden*daylight*(1.-thick)*.9;
     cloudColor=mix(cloudColor,cloudColor*vec3(.62,.66,.72),overcast);
     col=mix(col,cloudColor,cover*.9);
@@ -87,6 +90,9 @@ void main(){
   col=mix(col,fogColor,fogAmount*(1.-smoothstep(0.,.28,abs(d.y)))*(1.-groundMix));
   vec3 ground=mix(vec3(.03,.035,.03),mix(vec3(.24,.27,.2),vec3(.3,.22,.16),golden),daylight);
   col=mix(col,ground,groundMix*smoothstep(.02,-.08,d.y));
+  // 0.11.0: the sky is written in display colours; the river reads it back as light and tone-maps it once more. In the mirrored
+  // pass it is turned into light first (it came back nearly white on the water).
+  if(mirror>.5)col=pow(max(col,vec3(0.)),vec3(mix(1.25,2.1,smoothstep(.1,.45,dot(col,vec3(.3,.5,.2))))))*1.15;
   gl_FragColor=vec4(col,1.);
 }`;
 
@@ -104,6 +110,7 @@ export function makeSky() {
     night: { value: 0 },
     milkyWay: { value: 0 },
     skyExposure: { value: 12 },
+    mirror: { value: 0 },
     skyView: { value: null },
     fogColor: { value: new T.Color('#b4c7d4') },
     sunDirection: { value: new T.Vector3(-0.6, 0.45, 0.6) },
@@ -121,7 +128,13 @@ export function makeSky() {
     fragmentShader,
   });
   const mesh = new T.Mesh(new T.SphereGeometry(1, 48, 24), material);
-  mesh.onBeforeRender = () => {};
+  mesh.onBeforeRender = renderer => {
+    const out = renderer.getRenderTarget(),
+      mirror = out && !out.isXRRenderTarget ? 1 : 0;
+    if (mirror === uniforms.mirror.value) return;
+    uniforms.mirror.value = mirror;
+    material.uniformsNeedUpdate = true;
+  };
   mesh.scale.setScalar(1000);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1000;
@@ -132,6 +145,7 @@ export function makeSky() {
     groundMix: { value: 1 },
     time: { value: 0 },
     clouds: { value: 0 },
+    mirror: { value: 0 },
     sunDisk: { value: 0.2 },
     milkyWay: { value: 0 },
   };

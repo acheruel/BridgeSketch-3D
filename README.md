@@ -2,7 +2,7 @@
 
 **Try it online:** [acheruel.github.io/BridgeSketch-3D](https://acheruel.github.io/BridgeSketch-3D/)
 
-A quick visual tool for bridge concepts · Version 0.10.0 · 26 December 2026 · Anthony Chéruel
+Version 0.11.0 · 30 December 2026 · Anthony Chéruel
 
 BridgeSketch 3D is an interactive 3D bridge configurator that runs in the browser. Choose the spans, the deck, the supports and the site, then look at the result from above, from below or along the obstacle being crossed. It produces concept and presentation geometry, not structural design.
 
@@ -10,7 +10,7 @@ BridgeSketch 3D is an interactive 3D bridge configurator that runs in the browse
 
 ## Features
 
-- **Bridge systems:** steel plate girders (concrete or timber deck), NEBT precast girders, concrete T-beams, steel and concrete boxes, solid slabs, frames, buried frames, cable-stayed bridges, arches and steel truss footbridges.
+- **Bridge systems:** steel plate girders (concrete or timber deck), NEBT precast girders, concrete T-beams, steel and concrete boxes, solid slabs, frames, buried frames, cable-stayed bridges (towers in concrete or steel), arches and steel truss footbridges.
 - **Geometry:** curves, skew, crossfall, vertical profiles, lane directions, wall, hammerhead, bent, portal and V piers, abutments with return or wing walls.
 - **Site:** rivers, roads, railways, vegetation, seasons, weather and time of day, or a real terrain imported from [QuickerAtlas](https://acheruel.github.io/QuickerAtlas/) (Québec), with the bridge proposed from the public record of the structure and up to four bridges on the same site.
 - **Options and phases:** up to four options compared on the same site with a sliding curtain and a table of differences, and staged construction in two to four phases beside the existing bridge.

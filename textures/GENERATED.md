@@ -35,3 +35,7 @@ Tileable 512 x 512 river normal map generated procedurally with NumPy (random-ph
 ## timber-color.webp · timber-normal.webp (2026-12-26)
 
 Procedural, generated with NumPy + SciPy (no external source image): 8 sawn softwood boards of 250 mm × 4 m, cut from a solid model of a log (growth rings around a pith, bent around knots), with drying checks, fibres and grey weathering; seamless along the boards. Original work for BridgeSketch 3D.
+
+## concrete-dark.webp · concrete-dark-normal.webp (2026-12-30)
+
+Procedural, generated with NumPy from this project's own `concrete_4k.webp`: darker and more contrasted tone, board-formed relief, voids and stains. The formwork joints, tie holes and water streaks are drawn by the shader (`modules/materials.mjs`), so they follow the member and not the tile.

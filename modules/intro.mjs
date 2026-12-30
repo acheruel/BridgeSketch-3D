@@ -64,7 +64,7 @@ function drawing() {
       toe = x + side * 0.9 * m;
     return `<path class="ia-solid" d="M${f(toe)} ${f(seat)}H${f(back)}V${f(deckAt(x) - 1)}H${f(back - side * 2.2 * m)}V${ground}H${f(toe)}Z"/>`;
   };
-  const span = (a, b, n) => `<text x="${f((a + b) / 2)}" y="128">SPAN ${n}</text>`;
+  const span = (a, b, n) => `<text x="${f((a + b) / 2)}" y="128">Span ${n}</text>`;
   const ripple = x => `M${x} 358c14 -5 26 -5 40 0s26 5 40 0`;
   return `<svg viewBox="0 0 1200 420" aria-hidden="true" focusable="false">
     <g class="ia-dim"><path d="M${west} 142H${east} ${[west, ...piers, east].map(x => `M${f(x)} 135v14`).join(' ')}"/>
@@ -85,13 +85,12 @@ export function startIntro() {
     art = drawing();
   root.id = 'intro';
   root.className = reduce ? 'intro reduced' : 'intro';
-  root.innerHTML = `<div class="intro-grid"></div>
-    <div class="intro-stage">
+  root.innerHTML = `<div class="intro-stage">
       <div class="intro-art"><div class="intro-sketch">${art}</div>
         <div class="intro-fill"><div class="intro-fill-inner">${art}</div><i class="intro-front"></i></div></div>
       <div class="intro-brand"><h1>Bridge<span>Sketch</span> <em>3D</em></h1>
-        <p>A quick visual tool for bridge concepts</p><p class="intro-author">by ${release.author} · v${release.version}</p>
-        <small class="intro-status">Preparing the site…</small></div>
+        <p class="intro-author">${release.author} · version ${release.version}</p>
+        <small class="intro-status">Loading the bridge</small></div>
     </div>
     <button class="intro-skip" type="button">Skip</button>`;
   document.body.append(root);

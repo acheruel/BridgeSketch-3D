@@ -27,6 +27,7 @@ export function createOptions({ $, getConfig, update, notify, comparing, setComp
   const field = key => form.elements[key],
     textOf = el => {
       const copy = el.closest('label')?.cloneNode(true);
+      if (copy?.dataset.title) return copy.dataset.title; // 0.11.0: tower and pier fields share their short labels
       if (!copy) return el.getAttribute('aria-label');
       copy.querySelectorAll('input, select, small, output').forEach(o => o.remove());
       return copy.textContent.replace(/\s+/g, ' ').trim();
@@ -121,7 +122,7 @@ export function createOptions({ $, getConfig, update, notify, comparing, setComp
     const keys = differences(...pair);
     if (keys.length) group('Settings that differ');
     for (const key of keys) row(titleOf(key), ...pair.map(p => valueOf(key, p[key])));
-    $('compare-table').innerHTML = `<table><thead><tr><th scope="col">${keys.length ? '' : 'Same settings'}</th><th scope="col">${activeOption(c)} · ${esc(label(c, activeOption(c)))}</th><th scope="col">${other} · ${esc(label(c, other))}</th></tr></thead><tbody>${rows.join('')}</tbody></table><p>Volumes measured on the 3D model (deck, girders, abutments, piers and footings${pair.some(p => p.twin) ? ', all bridges' : ''}): no reinforcement, piles or connections.</p>`;
+    $('compare-table').innerHTML = `<table><thead><tr><th scope="col">${keys.length ? '' : 'Same settings'}</th><th scope="col">${activeOption(c)} · ${esc(label(c, activeOption(c)))}</th><th scope="col">${other} · ${esc(label(c, other))}</th></tr></thead><tbody>${rows.join('')}</tbody></table><p>Volumes measured on the 3D model (deck, girders, abutments, piers and footings${pair.some(p => p.twin) ? ', all bridges' : ''}): no reinforcement, piles, connections or steel towers.</p>`;
     clearTimeout(measuring);
     measuring = setTimeout(measure, 250);
   }

@@ -360,7 +360,7 @@ export const presets = [
   },
   {
     "id": "strutted",
-    "label": "Autumn béquilles · 3 spans",
+    "label": "Autumn strutted frame · 3 spans",
     "description": "A 70 m strutted frame (inclined legs) with 30 m side spans, autumn foliage and falling leaves.",
     "config": {
       ...defaults,
@@ -523,8 +523,8 @@ export const presets = [
   // 0.10.0: timber deck, T-beams, buried frame and cable-stayed bridges.
   {
     id: 'timber',
-    label: 'Steel-timber · acier-bois, 24 m',
-    description: 'Village bridge on four steel girders with a deck of timber planks, running strips under the wheels, timber curbs and railings.',
+    label: 'Steel girders, timber deck · 24 m',
+    description: 'Village bridge on four steel girders with a deck of transverse timber planks, timber curbs and railings.',
     camera: { position: [-19.5, 8.6, 15.5], target: [0, 4.2, -0.5], view: 'perspective' },
     config: {
       ...defaults,

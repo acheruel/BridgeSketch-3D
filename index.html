@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#102d41" />
-    <meta name="description" content="BridgeSketch 3D — a quick visual tool for bridge concepts by Anthony Chéruel." />
-    <title>BridgeSketch 3D · Bridge concepts</title>
+    <meta name="description" content="BridgeSketch 3D: 3D models of bridge concepts in the browser. By Anthony Chéruel." />
+    <title>BridgeSketch 3D</title>
     <link rel="icon" href="./favicon.svg" />
     <link rel="stylesheet" href="./style.css" />
     <script type="importmap">
@@ -18,7 +18,6 @@
         <img src="./favicon.svg" alt="" width="46" height="46" />
         <div>
           <h1>Bridge<span>Sketch</span> <em>3D</em></h1>
-          <small>A quick visual tool for bridge concepts</small>
         </div>
       </div>
       <div class="header-right">
@@ -105,13 +104,12 @@
               </button>
               <button id="undo" type="button" role="menuitem" data-action="undo" class="menu-sep" disabled>
                 <svg class="mi-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg
-                ><span class="mi-text"><b>Undo</b><small>Back to the previous state</small></span><kbd>Ctrl Z</kbd>
+                ><span class="mi-text"><b>Undo</b></span><kbd>Ctrl Z</kbd>
               </button>
               <button id="redo" type="button" role="menuitem" data-action="redo" disabled>
                 <svg class="mi-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg
-                ><span class="mi-text"><b>Redo</b><small>Re-apply the undone change</small></span><kbd>Ctrl Y</kbd>
+                ><span class="mi-text"><b>Redo</b></span><kbd>Ctrl Y</kbd>
               </button>
-              <div class="menu-foot">Up to 100 steps · the session is also kept locally in this browser</div>
             </div>
           </div>
           <button id="undo-quick" class="icon-button" type="button" data-action="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>
@@ -129,7 +127,7 @@
             class="menu-button"
             type="button"
             aria-haspopup="dialog"
-            title="Import MNT/MNS (QuickerAtlas)"
+            title="Real terrain of a site in Québec, from QuickerAtlas"
           >
             <svg class="mi-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 19 6-10 4 6 2.5-4L21 19Z"/><path d="M3 19h18"/></svg
             ><span>Import DTM/DSM</span>
@@ -226,11 +224,10 @@
               <div class="group-body">
                 <label>Number of spans<input id="spanCount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1" max="8" step="1" /></label>
                 <div id="spanLengths" class="field-grid"></div>
-                <p class="hint">Lengths are in metres. Set each crossing in the Site tab.</p>
               </div>
             </details>
             <details class="input-group" data-group="model-align">
-              <summary><span class="group-title">Horizontal alignment</span><span class="group-meta" data-meta="model-align"></span></summary>
+              <summary><span class="group-title">Alignment &amp; profile</span><span class="group-meta" data-meta="model-align"></span></summary>
               <div class="group-body">
                 <label class="check"><input name="curved" type="checkbox" />Curved alignment</label>
                 <div class="field-grid">
@@ -242,21 +239,10 @@
                     </select></label
                   >
                 </div>
-              </div>
-            </details>
-            <details class="input-group" data-group="model-skew">
-              <summary><span class="group-title">Skew &amp; elevation</span><span class="group-meta" data-meta="model-skew"></span></summary>
-              <div class="group-body">
                 <div class="field-grid">
-                  <label>Support skew · °<input name="skew" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-45" max="45" step="1" /></label
+                  <label title="0° = supports square to the centreline">Support skew · °<input name="skew" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-45" max="45" step="1" /></label
                   ><label>Start elevation · m<input name="elevation" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="30" step="0.05" /></label>
                 </div>
-                <p class="hint">Skew is measured from square to the centreline.</p>
-              </div>
-            </details>
-            <details class="input-group" data-group="model-profile">
-              <summary><span class="group-title">Road profile</span><span class="group-meta" data-meta="model-profile"></span></summary>
-              <div class="group-body">
                 <label
                   >Vertical profile<select name="profile">
                     <option value="crest">Parabolic crest</option>
@@ -267,11 +253,9 @@
                   <label>Crest rise · m<input name="rise" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="3" step="0.05" /></label
                   ><label>Grade · %<input name="grade" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-6" max="6" step="0.1" /></label>
                 </div>
-                <p class="hint">A crest keeps equal elevations at both ends.</p>
               </div>
             </details>
-            <!-- 0.10.0: construction in phases (modules/phases-ui.mjs); its fields have no name: they are not plain settings -->
-            <details class="input-group" data-group="model-phases" id="phases-group">
+            <details id="phases-group" class="input-group" data-group="model-phases">
               <summary><span class="group-title">Construction phases</span><span class="group-meta" data-meta="model-phases"></span></summary>
               <div class="group-body">
                 <label>Phases across the width<select id="phases-count">
@@ -310,29 +294,17 @@
                   ><label>Traffic lanes<input name="laneCount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="8" step="1" /></label>
                 </div>
                 <label>Lane width · m<input name="laneWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="4.5" step="0.1" /></label>
-                <div class="field-grid">
-                  <label title="Right-hand lane; each lane to its left runs 5 km/h faster">Traffic speed · km/h<input name="trafficSpeed" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="10" max="120" step="5" /></label
-                  ><label title="Vehicles per km in each lane, on the bridge, its approaches and the site roads (0 = none)">Traffic density · veh/km<input name="trafficDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="40" step="1" /></label>
-                  <label title="Trucks, tractor-trailers and road trains in the traffic of the bridge">Trucks · %<input name="truckShare" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="100" step="1" /></label>
-                </div>
                 <input type="hidden" name="laneDirections" />
                 <div class="lane-dirs" id="laneDirs" hidden>
                   <span>Lane directions · left to right</span>
                   <div id="laneDirButtons" role="group" aria-label="Direction of each lane"></div>
                 </div>
-                <p class="hint">
-                  Right-hand traffic by default; click a lane arrow to reverse it. Cycle bridges may be 3–6 m wide with one 1.5–2 m cycle lane; 0 lanes gives a
-                  pedestrian-only deck. Remaining width forms outer shoulders.
-                </p>
+                <p class="hint">A path for pedestrians only has 0 lanes; a cycle path has one lane of 1.5 to 2 m.</p>
                 <div class="derived"><span>Outer shoulder · L / R</span><strong id="shoulders">—</strong></div>
-              </div>
-            </details>
-            <details class="input-group" data-group="deck-crossfall">
-              <summary><span class="group-title">Crossfall</span><span class="group-meta" data-meta="deck-crossfall"></span></summary>
-              <div class="group-body">
+                <h3 class="sub">Crossfall</h3>
                 <label
                   >Deck crossfall<select name="crossfall">
-                    <option value="crown">Crown · 2 % each side of the center line</option>
+                    <option value="crown">Crown · 2 % each side</option>
                     <option value="right">Uniform · falling to the right</option>
                     <option value="left">Uniform · falling to the left</option>
                     <option value="flat">Flat · no crossfall</option>
@@ -345,19 +317,11 @@
                       <option value="3">3 %</option>
                       <option value="4">4 %</option>
                     </select></label
-                  ><label id="crown-offset-label"
-                    >Center line offset · m<input name="crownOffset" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-15" max="15" step="0.05"
+                  ><label id="crown-offset-label" title="Profile grade line from the deck centreline, + to the right"
+                    >Crown offset · m<input name="crownOffset" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-15" max="15" step="0.05"
                   /></label>
                 </div>
-                <p class="hint">
-                  The crown line is the profile grade line (0 = deck centreline, + to the right). Slab, barriers, girders
-                  and approaches follow the crossfall; girders are set at their own level under it.
-                </p>
-              </div>
-            </details>
-            <details class="input-group" data-group="deck-median">
-              <summary><span class="group-title">Centre median &amp; line</span><span class="group-meta" data-meta="deck-median"></span></summary>
-              <div class="group-body">
+                <h3 class="sub">Centre of the road</h3>
                 <label
                   >Median type<select name="medianType">
                     <option value="none">No median</option>
@@ -379,10 +343,6 @@
                   >
                 </div>
                 <label class="check" id="median-approach-label"><input name="medianApproach" type="checkbox" />Continue the median on the approach roads</label>
-                <p class="hint">
-                  Centred in the road after side sidewalks. Barrier height 1.10 m; island height 200 mm. At least one lane
-                  per direction.
-                </p>
                 <label
                   >Line between directions<select name="centreLine">
                     <option value="dashed">Dashed yellow line</option>
@@ -391,11 +351,11 @@
                 >
               </div>
             </details>
-            <details class="input-group" data-group="deck-walk">
-              <summary><span class="group-title">Sidewalks</span><span class="group-meta" data-meta="deck-walk"></span></summary>
+            <details class="input-group" data-group="deck-rail">
+              <summary><span class="group-title">Sidewalks &amp; railings</span><span class="group-meta" data-meta="deck-rail"></span></summary>
               <div class="group-body">
                 <label
-                  >Sidewalk position<select name="sidewalkSide">
+                  >Sidewalks<select name="sidewalkSide">
                     <option value="none">No sidewalk</option>
                     <option value="left">Left side</option>
                     <option value="right">Right side</option>
@@ -405,7 +365,7 @@
                   >Sidewalk width · m<input name="sidewalkWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.5" max="6" step="0.1"
                 /></label>
                 <label
-                  >Traffic protection at sidewalk<select name="sidewalkRailing">
+                  >Barrier between road and sidewalk<select name="sidewalkRailing">
                     <option value="none">None · 35 mm battered curb</option>
                     <option value="301">Concrete barrier · Type 301</option>
                     <option value="210A">Steel HSS 210A</option>
@@ -413,17 +373,9 @@
                     <option value="20C">Steel 20C pickets</option>
                   </select></label
                 >
-                <p class="hint">
-                  200 mm raised surface, 280 mm thick with a 1 % crossfall to the road. Left/right looking from bridge
-                  start to end.
-                </p>
-              </div>
-            </details>
-            <details class="input-group" data-group="deck-rail">
-              <summary><span class="group-title">Bridge railings</span><span class="group-meta" data-meta="deck-rail"></span></summary>
-              <div class="group-body">
+                <h3 class="sub">Railings</h3>
                 <label
-                  >Left side<select name="leftRailing">
+                  >Left railing<select name="leftRailing">
                     <option value="201">Concrete barrier · Type 201 · 880 mm</option>
                     <option value="301">Concrete barrier · Type 301 · 1140 mm</option>
                     <option value="311">Concrete barrier · Type 311 · 880 mm</option>
@@ -435,7 +387,7 @@
                     <option value="timber">Timber · posts and rails · 1110 mm</option>
                   </select></label
                 ><label
-                  >Right side<select name="rightRailing">
+                  >Right railing<select name="rightRailing">
                     <option value="201">Concrete barrier · Type 201 · 880 mm</option>
                     <option value="301">Concrete barrier · Type 301 · 1140 mm</option>
                     <option value="311">Concrete barrier · Type 311 · 880 mm</option>
@@ -447,33 +399,25 @@
                     <option value="timber">Timber · posts and rails · 1110 mm</option>
                   </select></label
                 >
-                <p class="hint">
-                  Steel railings sit on 450 × 280 mm wheel curbs (road face 35 mm in 280 mm); posts at 3 m on one grid
-                  along the bridge and approaches. The bridge railings always continue to the end of the return walls.
-                  The architectural railing leans 12° outwards, white-grey.
-                </p>
-              </div>
-            </details>
-            <details class="input-group" data-group="deck-approach">
-              <summary><span class="group-title">Approach barriers</span><span class="group-meta" data-meta="deck-approach"></span></summary>
-              <div class="group-body">
                 <label
-                  >Barrier type<select name="approachBarrier">
+                  >Approach barriers<select name="approachBarrier">
                     <option value="guardrail">W-beam guardrail · semi-rigid</option>
                     <option value="extend">Continue the bridge railings</option>
                     <option value="none">None</option>
                   </select></label
                 >
-                <p class="hint">
-                  Pedestrian bridges continue with a wheel curb and 20C railing, or nothing.
-                </p>
               </div>
             </details>
             <details class="input-group" data-group="deck-light">
-              <summary><span class="group-title">Night lighting</span><span class="group-meta" data-meta="deck-light"></span></summary>
+              <summary><span class="group-title">Traffic &amp; lighting</span><span class="group-meta" data-meta="deck-light"></span></summary>
               <div class="group-body">
-                <label
-                  >Bridge lighting<select name="lighting">
+                <div class="field-grid">
+                  <label title="Right-hand lane; each lane to its left runs 5 km/h faster">Traffic speed · km/h<input name="trafficSpeed" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="10" max="120" step="5" /></label
+                  ><label title="Vehicles per km in each lane, on the bridge, its approaches and the site roads (0 = none)">Traffic density · veh/km<input name="trafficDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="40" step="1" /></label>
+                  <label title="Trucks, tractor-trailers and road trains in the traffic of the bridge">Trucks · %<input name="truckShare" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="100" step="1" /></label>
+                </div>
+                <label title="On from 20:00 to 06:30"
+                  >Lighting<select name="lighting">
                     <option value="none">None</option>
                     <option value="poles">LED street lights · poles</option>
                     <option value="handrail">LED under 20C / SDC handrail</option>
@@ -496,37 +440,88 @@
                     <option value="warm">Warm yellow · 2700 K</option>
                   </select></label
                 >
-                <p class="hint">
-                  Lights switch on from 20:00 to 06:30. Street lights on 10 m poles default to 30 m; handrail LEDs under the
-                  top rail of 20C or SDC railings default to 3 m.
-                </p>
               </div>
             </details>
           </section>
           <section id="panel-structure" class="parameter-panel" role="tabpanel" aria-labelledby="tab-structure" hidden>
             <details class="input-group" data-group="str-system">
-              <summary><span class="group-title">Structural system</span><span class="group-meta" data-meta="str-system"></span></summary>
+              <summary><span class="group-title">System &amp; girders</span><span class="group-meta" data-meta="str-system"></span></summary>
               <div class="group-body">
                 <label
                   >Structural system<select name="structureSystem">
                     <option value="girder">Girder bridge · on bearings</option>
-                    <option value="frame">Rigid frame · portique, no bearings</option>
-                    <option value="buried">Buried frame · portique under fill</option>
-                    <option value="strutted">Strutted frame · inclined legs (béquilles)</option>
+                    <option value="frame">Rigid frame · no bearings</option>
+                    <option value="buried">Buried frame · under fill</option>
+                    <option value="strutted">Strutted frame · inclined legs</option>
                     <option value="arch">Arch · deck arch or tied arch</option>
-                    <option value="truss">Steel truss · footbridge, deck at the bottom chords</option>
-                    <option value="cable">Cable-stayed · haubans</option>
+                    <option value="truss">Steel truss · footbridge</option>
+                    <option value="cable">Cable-stayed</option>
                   </select></label
                 >
                 <div id="buried-fields">
                   <label title="From the road surface to the top of the slab"
                     >Fill over the slab · m<input name="fillDepth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.3" max="12" step="0.1" /></label>
-                  <p class="hint">
-                    The road and its 2H:1V side slopes run over the slab, which is wider than the road; headwalls and
-                    wingwalls hold the fill.
-                  </p>
                 </div>
-                <div id="cable-fields">
+                <div id="truss-fields" class="field-grid">
+                  <label
+                    >Truss type<select name="trussType">
+                      <option value="pony">Pony · open top</option>
+                      <option value="through">Through · top struts and bracing</option>
+                    </select></label
+                  ><label
+                    >Web pattern<select name="trussPattern">
+                      <option value="warren">Warren</option>
+                      <option value="pratt">Pratt</option>
+                      <option value="howe">Howe</option>
+                    </select></label
+                  ><label title="Spacing of the posts (panel length); rounded to an even number of panels in each span"
+                    >Post spacing · m<input name="trussPanel" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="2" max="8" step="0.25" /></label
+                  ><label title="Between the chord axes, 1.2 to 6 m (through trusses need about 3.8 m for headroom under the top struts)."
+                    >Truss height · m<input name="trussHeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.2" max="6" step="0.1" /></label
+                  ><label title="Floor beams under the deck, and top struts of a through truss (at the nearest panel points)"
+                    >Cross-beam spacing · m<input name="trussBraceSpacing" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="12" step="0.25" /></label>
+                </div>
+                <div id="arch-fields" class="field-grid">
+                  <label
+                    >Arch type<select name="archType">
+                      <option value="deck">Deck arch · spandrel columns</option>
+                      <option value="tied">Tied arch · above the deck</option>
+                    </select></label
+                  ><label
+                    >Arch material<select name="archMaterial">
+                      <option value="concrete">Concrete</option>
+                      <option value="steel">Steel</option>
+                    </select></label
+                  ><label>Arch span<select name="archSpan" id="archSpan"></select></label
+                  ><label title="Tied arch: rise over span (deck arch: from the springings to the deck)"
+                    >Tied arch rise / span<input name="archRise" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.1" max="0.35" step="0.01"
+                  /></label>
+                </div>
+                <div id="strut-fields" class="field-grid">
+                  <label>Leg angle from vertical · °<input name="strutAngle" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="15" max="45" step="1" /></label>
+                </div>
+                <label
+                  >Girders or slab<select name="material">
+                    <option value="concrete">Concrete · NEBT</option>
+                    <option value="tbeam">Concrete · cast-in-place T-beams</option>
+                    <option value="steel">Steel · plate girders</option>
+                    <option value="box">Steel · box girders</option>
+                    <option value="slab">Concrete · solid slab</option>
+                    <option value="psbox">Concrete · prestressed box girder</option>
+                  </select></label
+                >
+                <label id="deck-type-label"
+                  >Deck<select name="deckType">
+                    <option value="concrete">Concrete slab · asphalt</option>
+                    <option value="timber">Timber planks</option>
+                  </select></label
+                >
+                <p id="material-note" class="hint"></p>
+              </div>
+            </details>
+            <details id="cable-fields" class="input-group" data-group="str-cable">
+              <summary><span class="group-title">Towers &amp; stays</span><span class="group-meta" data-meta="str-cable"></span></summary>
+              <div class="group-body">
                   <div class="field-grid">
                     <label
                       >Stay planes<select name="cablePlanes">
@@ -549,79 +544,62 @@
                     ><label title="Above the deck, over the main span (0.20 to 0.25 is common)"
                       >Pylon height / span<input name="pylonRatio" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.12" max="0.5" step="0.01" /></label>
                   </div>
-                  <p class="hint">
-                    Two spans: one pylon. Three spans or more: a pylon at each end of the longest inner span. Spans up to
-                    500 m. A central plane needs a box girder and a 3 m median, which the pylon goes through.
-                  </p>
-                </div>
-                <div id="truss-fields" class="field-grid">
+                  <h3 class="sub">Tower, above the deck</h3>
+                  <div class="field-grid">
+                    <label data-title="Tower material"
+                      >Material<select name="pylonMaterial">
+                        <option value="concrete">Concrete</option>
+                        <option value="steel">Steel</option>
+                      </select></label>
+                    <label data-title="Tower section"
+                      >Section<select name="pylonSection">
+                        <option value="rectangular">Rectangular</option>
+                        <option value="octagonal">Octagonal</option>
+                        <option value="round">Round</option>
+                      </select></label>
+                    <label data-title="Tower width across · m" title="0 = automatic, from the span; a central mast stays within the median">Width across · m<input name="pylonAcross" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="20" step="0.1" /></label>
+                    <label data-title="Tower width along · m" title="0 = automatic, from the span">Width along · m<input name="pylonAlong" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="20" step="0.1" /></label>
+                  </div>
+                  <h3 class="sub">Pier, below the deck</h3>
+                  <div class="field-grid">
+                    <label data-title="Tower pier material"
+                      >Material<select name="pylonPierMaterial">
+                        <option value="concrete">Concrete</option>
+                        <option value="steel">Steel</option>
+                      </select></label>
+                    <label data-title="Tower pier section"
+                      >Section<select name="pylonPierSection">
+                        <option value="same">Same as the tower</option>
+                        <option value="rectangular">Rectangular</option>
+                        <option value="octagonal">Octagonal</option>
+                        <option value="round">Round</option>
+                      </select></label>
+                    <label data-title="Tower pier width across · m" title="0 = automatic, a little wider than the tower">Width across · m<input name="pylonPierAcross" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="20" step="0.1" /></label>
+                    <label data-title="Tower pier width along · m" title="0 = automatic, a little wider than the tower">Width along · m<input name="pylonPierAlong" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="20" step="0.1" /></label>
+                  </div>
+                  <p class="hint">A width of 0 is automatic. Steel towers and piers take the steel colour of Materials.</p>
+                  <h3 class="sub">Stays</h3>
                   <label
-                    >Truss type<select name="trussType">
-                      <option value="pony">Pony · open top</option>
-                      <option value="through">Through · top struts and bracing</option>
+                    >Stay colour<select name="cableColor">
+                      <option value="white">White</option>
+                      <option value="brown">AMS 10045 · Brown · #5F4F4A</option>
+                      <option value="green">AMS 14109 · Green · #005F45</option>
+                      <option value="gray">AMS 16314 · Gray · #9B9F9B</option>
+                      <option value="gray16515">AMS 16515 · Light gray · #C7C9C7</option>
+                      <option value="blue15056">AMS 15056 · Blue · #253273</option>
+                      <option value="blue15065">AMS 15065 · Blue · #005686</option>
+                      <option value="red">AMS 11086 · Red · #AD2328</option>
+                      <option value="weathered">Weathered steel · #8B6047</option>
+                      <option value="custom">Custom colour</option>
                     </select></label
-                  ><label
-                    >Web pattern<select name="trussPattern">
-                      <option value="warren">Warren</option>
-                      <option value="pratt">Pratt</option>
-                      <option value="howe">Howe</option>
-                    </select></label
-                  ><label title="Spacing of the posts (panel length); rounded to an even number of panels in each span"
-                    >Post spacing · m<input name="trussPanel" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="2" max="8" step="0.25" /></label
-                  ><label title="Between the chord axes, 1.2 to 6 m (through trusses need about 3.8 m for headroom under the top struts)."
-                    >Truss height · m<input name="trussHeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.2" max="6" step="0.1" /></label
-                  ><label title="Floor beams under the deck, and top struts of a through truss (at the nearest panel points)"
-                    >Cross-beam spacing · m<input name="trussBraceSpacing" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1.5" max="12" step="0.25" /></label>
-                  <p class="hint">
-                    Two steel trusses carry the path between them; each one ends with an inclined end post. Simple or
-                    continuous spans follow the Continuity option. Footbridges only (cyclists and pedestrians).
-                  </p>
-                </div>
-                <div id="arch-fields" class="field-grid">
-                  <label
-                    >Arch type<select name="archType">
-                      <option value="deck">Deck arch · spandrel columns</option>
-                      <option value="tied">Tied arch · above the deck</option>
-                    </select></label
-                  ><label
-                    >Arch material<select name="archMaterial">
-                      <option value="concrete">Concrete</option>
-                      <option value="steel">Steel</option>
-                    </select></label
-                  ><label>Arch span<select name="archSpan" id="archSpan"></select></label
-                  ><label title="Tied arch: rise over span (deck arch: from the springings to the deck)"
-                    >Tied arch rise / span<input name="archRise" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.1" max="0.35" step="0.01"
-                  /></label>
-                </div>
-                <div id="strut-fields" class="field-grid">
-                  <label>Leg angle from vertical · °<input name="strutAngle" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="15" max="45" step="1" /></label>
-                </div>
-              </div>
-            </details>
-            <details class="input-group" data-group="str-type">
-              <summary><span class="group-title">Girder type</span><span class="group-meta" data-meta="str-type"></span></summary>
-              <div class="group-body">
-                <label
-                  >Structure type<select name="material">
-                    <option value="concrete">Concrete · NEBT</option>
-                    <option value="tbeam">Concrete · cast-in-place T-beams</option>
-                    <option value="steel">Steel · plate girders</option>
-                    <option value="box">Steel · box girders</option>
-                    <option value="slab">Concrete · solid slab</option>
-                    <option value="psbox">Concrete · prestressed box girder</option>
-                  </select></label
-                >
-                <label id="deck-type-label"
-                  >Deck<select name="deckType">
-                    <option value="concrete">Concrete slab · asphalt</option>
-                    <option value="timber">Timber planks · acier-bois</option>
-                  </select></label
-                >
-                <p id="material-note" class="hint"></p>
+                  >
+                  <div class="steel-custom">
+                    <label>Custom stay colour<input id="cablePicker" type="color" value="#f2f3f1" /></label>
+                  </div>
               </div>
             </details>
             <details class="input-group" data-group="str-dim">
-              <summary><span class="group-title">Section dimensions</span><span class="group-meta" data-meta="str-dim"></span></summary>
+              <summary><span class="group-title">Dimensions</span><span class="group-meta" data-meta="str-dim"></span></summary>
               <div class="group-body">
                 <div class="field-grid">
                   <label id="nebt-label"
@@ -649,7 +627,7 @@
                       min="0.3"
                       max="15"
                       step="0.05" /></label
-                  ><label>Edge overhang · m<input name="overhang" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.65" max="8" step="0.05" /></label
+                  ><label title="Outer girder centre to deck edge">Edge overhang · m<input name="overhang" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.65" max="8" step="0.05" /></label
                   ><label
                     >Slab thickness · mm<select name="deck">
                       <option value="0.2">200</option>
@@ -659,25 +637,14 @@
                   >
                 </div>
                 <div class="derived"><span>Centre spacing</span><strong id="spacing">—</strong></div>
-                <p class="hint">
-                  Overhang: outer girder centre to deck edge. Girder deck: 200, 225 or 250 mm concrete slab + 65 mm
-                  asphalt on the roadway, 50 mm haunches over the top flanges. Solid slab thickness uses its own depth.
-                </p>
-              </div>
-            </details>
-            <details class="input-group" data-group="str-depth">
-              <summary><span class="group-title">Depth &amp; continuity</span><span class="group-meta" data-meta="str-depth"></span></summary>
-              <div class="group-body">
+                <label id="frame-spacing-field" title="Intermediate cross-frames are equally spaced, at no more than this distance"
+                  >Cross-frame spacing · max m<input name="frameSpacing" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="2" max="25" step="0.5" /></label>
                 <div id="variable-depth-fields">
                   <label class="check"><input name="variableDepth" type="checkbox" />Variable girder depth</label>
                   <div class="field-grid">
                     <label>Support depth · m<input name="pierDepth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.4" max="8" step="0.05" /></label
                     ><label>Haunch reach · %<input name="taper" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="10" max="45" step="5" /></label>
                   </div>
-                  <p class="hint">
-                    Smooth soffit with 400 mm constant depth over bearings. Single spans and rigid frames deepen at
-                    abutments.
-                  </p>
                 </div>
                 <div id="gusset-fields">
                   <label
@@ -693,28 +660,27 @@
                     ><label title="Under the slab soffit, at the face of the wall"
                       >Gusset height · m<input name="gussetHeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.1" max="2" step="0.05" /></label>
                   </div>
-                  <p class="hint">At the abutment walls and wall piers of a solid-slab rigid frame.</p>
                 </div>
                 <label class="check"><input name="continuous" type="checkbox" />Continuous over piers</label>
                 <p id="continuity-note" class="hint"></p>
               </div>
             </details>
-            <details class="input-group" data-group="str-conc">
-              <summary><span class="group-title">Concrete finish</span><span class="group-meta" data-meta="str-conc"></span></summary>
+            <details class="input-group" data-group="str-finish">
+              <summary><span class="group-title">Materials</span><span class="group-meta" data-meta="str-finish"></span></summary>
               <div class="group-body">
                 <label
-                  >Concrete colour<select name="concreteFinish">
+                  >Concrete<select name="concreteFinish">
                     <option value="light">Cool grey</option>
                     <option value="warm">Warm pale grey</option>
+                    <option value="dark">Dark weathered grey</option>
                   </select></label
                 >
-              </div>
-            </details>
-            <details id="group-steel-finish" class="input-group" data-group="str-steel">
-              <summary><span class="group-title">Steel finish &amp; bracing</span><span class="group-meta" data-meta="str-steel"></span></summary>
-              <div class="group-body">
-                <label id="frame-spacing-field" title="Intermediate cross-frames are equally spaced, at no more than this distance"
-                  >Cross-frame spacing · max m<input name="frameSpacing" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="2" max="25" step="0.5" /></label>
+                <label id="timber-finish-label"
+                  >Timber<select name="timberFinish">
+                    <option value="dark">Dark aged wood</option>
+                    <option value="light">Light new wood</option>
+                  </select></label
+                >
                 <div id="steel-color-controls">
                   <label
                     >Steel finish<select name="steelColor">
@@ -743,6 +709,7 @@
                     /></label>
                   </div>
                   <div id="steel-swatch" aria-hidden="true"></div>
+                  <div id="fascia-controls">
                   <label
                     >Fascia (edge) girders<select name="fasciaColor">
                       <option value="same">Same as interior girders</option>
@@ -759,22 +726,18 @@
                   >
                   <div class="steel-custom">
                     <label>Fascia colour<input id="fasciaPicker" type="color" value="#5f4f4a" /></label>
-                    <div id="fascia-swatch" class="fascia-swatch" aria-hidden="true"></div>
+                  </div>
                   </div>
                 </div>
-                <p id="flange-note" class="hint">
-                  Plate flanges 500 × 50 mm · webs and stiffeners 14 mm · cross-frames at 8 m or less, deep diaphragms at
-                  supports. Steel boxes have two 500 × 50 mm top flanges and inclined side webs.
-                </p>
               </div>
             </details>
           </section>
           <section id="panel-supports" class="parameter-panel" role="tabpanel" aria-labelledby="tab-supports" hidden>
             <details class="input-group" data-group="sup-type">
-              <summary><span class="group-title">Pier type</span><span class="group-meta" data-meta="sup-type"></span></summary>
+              <summary><span class="group-title">Piers</span><span class="group-meta" data-meta="sup-type"></span></summary>
               <div class="group-body">
-                <label
-                  >Pier type<select name="pierType">
+                <label data-title="Pier type"
+                  >Type<select name="pierType">
                     <option value="bent">Column bent</option>
                     <option value="wall">Pier wall</option>
                     <option value="hammerhead">Hammerhead</option>
@@ -782,15 +745,8 @@
                     <option value="vshape">V pier</option>
                   </select></label
                 >
-                <p class="hint">
-                  One pier arrangement for all interior supports. Bearings 75 mm; level plinths vary with the deck
-                  profile (100 mm minimum).
-                </p>
-              </div>
-            </details>
-            <details id="group-columns" class="input-group" data-group="sup-columns">
-              <summary><span class="group-title">Columns</span><span class="group-meta" data-meta="sup-columns"></span></summary>
-              <div class="group-body">
+                <div id="group-columns">
+                <h3 class="sub">Columns</h3>
                 <div class="field-grid">
                   <label id="columns-label"
                     >Columns / bent<input name="columns" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1" max="6" step="1" /></label
@@ -807,39 +763,30 @@
                   ><label id="column-thickness-label"
                     >Column thickness · m<input name="columnThickness" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".35" max="3" step=".05"
                   /></label
-                  ><label id="column-spread-label"
+                  ><label id="column-spread-label" title="Centre to centre of the outer columns (0 = automatic)"
                     >Outer column spacing · m<input name="columnSpread" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="60" step=".1"
                   /></label>
                 </div>
-                <p class="hint">Outer column spacing is centre to centre (0 = automatic, 64 % of the deck); inner columns are equally spaced.</p>
-              </div>
-            </details>
-            <details id="bent-settings" class="input-group" data-group="sup-cap">
-              <summary><span class="group-title">Pier cap</span><span class="group-meta" data-meta="sup-cap"></span></summary>
-              <div class="group-body">
+                </div>
+                <div id="bent-settings">
+                <h3 class="sub">Cap</h3>
                 <div class="field-grid">
-                  <label>Taper starts at |y| · m<input name="bentTaperStart" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="30" step=".1" /></label>
-                  <label>Bent cap width · m<input name="bentWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".5" max="5" step=".1" /></label
+                  <label title="From the pier axis (0 = face of the outer column)">Taper starts at · m<input name="bentTaperStart" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="30" step=".1" /></label>
+                  <label title="Along the road">Cap width · m<input name="bentWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".5" max="5" step=".1" /></label
                   ><label
-                    >Bent cap thickness · m<input
+                    >Cap depth · m<input
                       name="bentThickness"
                       type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num
                       min=".35"
                       max="3"
                       step=".05" /></label
                   ><label
-                    >Cap thickness at ends · m<input name="bentEndThickness" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".35" max="3" step=".05"
+                    >Cap depth at ends · m<input name="bentEndThickness" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".35" max="3" step=".05"
                   /></label>
                 </div>
-                <p class="hint">
-                  Width along the road; thickness vertically. Cap length follows the deck width. Taper start: 0 = outer
-                  column face.
-                </p>
-              </div>
-            </details>
-            <details id="wall-settings" class="input-group" data-group="sup-wall">
-              <summary><span class="group-title">Pier wall</span><span class="group-meta" data-meta="sup-wall"></span></summary>
-              <div class="group-body">
+                </div>
+                <div id="wall-settings">
+                <h3 class="sub">Wall</h3>
                 <div class="field-grid">
                   <label
                     >Wall thickness · m<input name="wallThickness" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.25" max="2" step="0.05"
@@ -852,30 +799,25 @@
                     </select></label
                   >
                 </div>
-              </div>
-            </details>
-            <details id="portal-settings" class="input-group" data-group="sup-portal">
-              <summary><span class="group-title">Portal frame</span><span class="group-meta" data-meta="sup-portal"></span></summary>
-              <div class="group-body">
-                <div class="field-grid">
-                  <label>Leg inclination · m inward at footing<input name="portalBatter" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-3" max="3" step=".05" /></label
-                  ><label class="check"><input name="portalBeam" type="checkbox" /> Tie beam at mid-height</label>
                 </div>
-              </div>
-            </details>
-            <details id="vshape-settings" class="input-group" data-group="sup-vshape">
-              <summary><span class="group-title">V pier</span><span class="group-meta" data-meta="sup-vshape"></span></summary>
-              <div class="group-body">
+                <div id="portal-settings">
+                <h3 class="sub">Portal</h3>
+                <div class="field-grid">
+                  <label><span title="Inward at the footing">Leg inclination · m</span><input name="portalBatter" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="-3" max="3" step=".05" /></label
+                  >
+                </div>
+                <label class="check"><input name="portalBeam" type="checkbox" />Tie beam at mid-height</label>
+                </div>
+                <div id="vshape-settings">
+                <h3 class="sub">Arms</h3>
                 <div class="field-grid">
                   <label>Arm angle from vertical · °<input name="vAngle" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="5" max="40" step="1" /></label
                   ><label>Arm thickness · m<input name="vArmThickness" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min=".4" max="2.5" step=".05" /></label>
                 </div>
-                <label class="check"><input name="vCap" type="checkbox" /> Cap beam (off: arms carry the outer bearings)</label>
-              </div>
-            </details>
-            <details id="hammerhead-settings" class="input-group" data-group="sup-hammerhead">
-              <summary><span class="group-title">Hammerhead</span><span class="group-meta" data-meta="sup-hammerhead"></span></summary>
-              <div class="group-body">
+                <label class="check"><input name="vCap" type="checkbox" />Cap beam</label>
+                </div>
+                <div id="hammerhead-settings">
+                <h3 class="sub">Stem and head</h3>
                 <div class="field-grid">
                   <label>Stem width · m<input name="hammerheadWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="1" max="8" step="0.05" /></label
                   ><label
@@ -897,10 +839,11 @@
                     >Flare reach · m<input name="hammerheadFlare" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.3" max="6" step="0.1"
                   /></label>
                 </div>
+                </div>
               </div>
             </details>
             <details class="input-group" data-group="sup-abut">
-              <summary><span class="group-title">Abutments</span><span class="group-meta" data-meta="sup-abut"></span></summary>
+              <summary><span class="group-title">Abutments &amp; slopes</span><span class="group-meta" data-meta="sup-abut"></span></summary>
               <div class="group-body">
                 <label
                   >Retaining walls<select name="abutmentType">
@@ -909,57 +852,48 @@
                   </select></label
                 ><label id="wing-angle-label"
                   >Outward flare · °<input name="wingAngle" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="90" step="5" /></label
-                ><label class="check"><input name="girderScreens" type="checkbox" />Girder screens (cache-poutres)</label
+                ><label class="check"><input name="girderScreens" type="checkbox" />Girder screens</label
                 ><label
-                  >Concrete finish<select name="abutmentFinish">
+                  >Abutment face<select name="abutmentFinish">
                     <option value="smooth">Smooth</option>
-                    <option value="formliner">Architectural formliner · vertical ribs, 40 mm</option>
+                    <option value="formliner">Formliner · vertical ribs, 40 mm</option>
                   </select></label
                 ><label
-                  >Approach retaining walls<select name="approachWalls">
+                  >Approaches<select name="approachWalls">
                     <option value="none">Embankments</option>
-                    <option value="mse">TSM / MSE · concrete panels</option>
+                    <option value="mse">MSE walls · concrete panels</option>
                   </select></label
                 >
-              </div>
-            </details>
-            <details class="input-group" data-group="sup-slope">
-              <summary><span class="group-title">Front slope &amp; cones</span><span class="group-meta" data-meta="sup-slope"></span></summary>
-              <div class="group-body">
+                <h3 class="sub">Slopes</h3>
                 <label class="check"><input name="frontSlope" type="checkbox" />Slope in front of abutments</label
                 ><label
                   >Slope start below seat · m<input name="frontSlopeDrop" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="15" step="0.1"
                 /></label
                 ><label
-                  >Front slope finish<select name="frontSlopeMaterial">
+                  >Slope finish<select name="frontSlopeMaterial">
                     <option value="grass">Grass</option>
                     <option value="stone">Stone</option>
                     <option value="concrete">Concrete</option>
                   </select></label
                 ><label
-                  >90° approach cones<select name="approachConeMaterial">
+                  >Side cones<select name="approachConeMaterial">
                     <option value="grass">Grass</option>
                     <option value="stone">Stone facing</option>
                   </select></label
                 >
-                <p class="hint">
-                  2H:1V embankments. Front cones can project ahead of the abutment plane; stone facing is limited to the
-                  cone segments.
-                </p>
               </div>
             </details>
           </section>
           <section id="panel-site" class="parameter-panel" role="tabpanel" aria-labelledby="tab-site" hidden>
             <details class="input-group" data-group="site-cross">
-              <summary><span class="group-title">Crossings by span</span><span class="group-meta" data-meta="site-cross"></span></summary>
+              <summary><span class="group-title">Crossings</span><span class="group-meta" data-meta="site-cross"></span></summary>
               <div class="group-body">
                 <label>Selected span<select id="activeSpan"></select></label>
                 <div id="spanRows"></div>
-                <p class="hint">Clearance moves the crossing elevation; subsequent bridge edits recalculate it.</p>
               </div>
             </details>
             <details class="input-group" data-group="site-terrain">
-              <summary><span class="group-title">Terrain</span><span class="group-meta" data-meta="site-terrain"></span></summary>
+              <summary><span class="group-title">Terrain &amp; surroundings</span><span class="group-meta" data-meta="site-terrain"></span></summary>
               <div class="group-body">
                 <label
                   >Terrain shape<select name="terrainShape">
@@ -971,54 +905,40 @@
                   <label>Approach length · m<input name="approach" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="5" max="200" step="1" /></label
                   ><label>Terrain width · m<input name="sceneWidth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="90" max="600" step="10" /></label>
                 </div>
-                <p class="hint">
-                  Natural valley: approach embankments. Follows the road profile: a cut valley. Terrain width is
-                  measured across the scene (140 m by default; curved approaches may need more). 2H:1V embankments with
-                  quarter-cone ends.
-                </p>
-              </div>
-            </details>
-            <details class="input-group" data-group="site-env">
-              <summary><span class="group-title">Surroundings</span><span class="group-meta" data-meta="site-env"></span></summary>
-              <div class="group-body">
-                <label
-                  >Setting<select name="environment">
-                    <option value="rural">Rural · vegetation</option>
-                    <option value="none">Open landscape</option>
+                <label title="Between the edge of the terrain and the horizon"
+                  >Beyond the terrain<select name="surroundings">
+                    <option value="ground">Continuous grass</option>
+                    <option value="none">Nothing · the terrain stops at its edge</option>
+                    <option value="landscape">Grass, trees and hills</option>
                   </select></label
-                ><label>Forest density · ×<input name="forestDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.25" max="3" step="0.25" /></label>
-                <label class="check"><input name="groundGrass" type="checkbox" />Grass tufts on the ground</label>
-                <p class="hint">
-                  Trees stay outside the bridge corridor and the area between crossing roads or railways.
-                  Forest density: 0.25 (sparse) to 3 (dense), 1 by default; on an imported site each forest zone has
-                  its own density. Turn the grass tufts off over an aerial image.
-                </p>
+                ><label
+                  >Vegetation on the terrain<select name="environment">
+                    <option value="rural">Trees and shrubs</option>
+                    <option value="none">None</option>
+                  </select></label
+                ><label title="0.25 is sparse, 3 is dense; a forest zone of an imported site has its own density">Forest density · ×<input name="forestDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0.25" max="3" step="0.25" /></label>
+                <label class="check"><input name="groundGrass" type="checkbox" />Grass tufts</label>
               </div>
             </details>
             <details class="input-group" data-group="site-river">
-              <summary><span class="group-title">River</span><span class="group-meta" data-meta="site-river"></span></summary>
+              <summary><span class="group-title">River &amp; sky</span><span class="group-meta" data-meta="site-river"></span></summary>
               <div class="group-body">
                 <label
                   >River surface<select name="waterStyle">
-                    <option value="natural">Natural · rippled reflections</option>
+                    <option value="natural">Natural ripples</option>
                     <option value="glossy">Calm mirror</option>
                   </select></label
                 >
-              </div>
-            </details>
-            <details class="input-group" data-group="site-sky">
-              <summary><span class="group-title">Sky</span><span class="group-meta" data-meta="site-sky"></span></summary>
-              <div class="group-body">
                 <label
                   >Sky<select name="skyMode">
-                    <option value="clear">Clear gradient</option>
-                    <option value="clouds">Dynamic clouds</option>
+                    <option value="clear">Clear</option>
+                    <option value="clouds">Clouds</option>
                   </select></label
                 ><label
                   >Sky model<select name="skyModel">
-                    <option value="atmosphere">Atmosphere · physical scattering</option>
+                    <option value="atmosphere">Atmosphere</option>
                     <option value="stylised">Stylised gradient</option>
-                    <option value="physical">Preetham · analytic daylight</option>
+                    <option value="physical">Preetham</option>
                   </select></label
                 ><label
                   >Morning mist<select name="mist">
@@ -1027,26 +947,21 @@
                     <option value="water">Over the water</option>
                   </select></label
                 >
-                <p class="hint">
-                  Atmosphere computes Rayleigh, Mie and ozone scattering, with a real twilight. Rain and snow add a light fog.
-                  The mist is densest at dawn (around 7 h) and stays thin the rest of the day.
-                  Weather and birds are in the view menu, top right.
-                </p>
               </div>
             </details>
           </section>
         </form>
         <footer class="input-footer" aria-label="Model info">
           <span class="model-facts"
-            ><b id="length" title="Total length"></b><b id="area" title="Deck area"></b><b id="triangles" title="Triangles in the scene"></b></span
-          ><span>Metres · concept geometry</span>
+            ><b id="length" title="Total length"></b><b id="area" title="Deck area"></b></span
+          
         </footer>
       </aside>
       <section id="viewport" aria-label="Interactive 3D bridge">
         <div id="canvasHost"></div>
         <svg id="elevationDims" class="elevation-dims" aria-hidden="true" hidden></svg>
         <div id="scene-loading" class="scene-loading" role="status" aria-live="polite" hidden>
-          <img src="./favicon.svg" alt="" width="44" height="44"><span>Building your bridge…</span>
+          <img src="./favicon.svg" alt="" width="44" height="44"><span>Loading…</span>
         </div>
         <div id="sectionHost" hidden>
           <div class="section-toolbar">
@@ -1079,7 +994,6 @@
           ><button id="works-close" type="button" aria-label="Close the phases" title="Close the phases">×</button>
         </div>
         <div class="view-heading">
-          <span class="eyebrow">CONCEPT WORKSPACE</span>
           <h2 id="sceneTitle">River crossing</h2>
           <p id="sceneSubtitle"></p>
         </div>
@@ -1160,11 +1074,11 @@
                 </div>
                 <div class="dock-h">Display</div>
                 <div class="view-options">
-                  <label class="dock-switch"><input id="reveal" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Reveal structure<small>Hide the deck to see the girders</small></span></label
+                  <label class="dock-switch"><input id="reveal" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Hide the deck</span></label
                   ><label class="dock-switch"><input name="showTraffic" form="parameters" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Show traffic</span></label
                   ><label class="dock-switch"><input name="movingTraffic" form="parameters" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Moving traffic</span></label
-                  ><label class="dock-switch"><input name="birds" form="parameters" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Birds<small>A flock of gulls by day</small></span></label
-                  ><label class="dock-switch" title="Frame rate, CPU and GPU time, draw calls and quality tier"><input id="stats" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Stats<small>Frame rate and draw calls</small></span></label>
+                  ><label class="dock-switch"><input name="birds" form="parameters" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Birds</span></label
+                  ><label class="dock-switch" title="Frame rate, CPU and GPU time, draw calls and quality tier"><input id="stats" type="checkbox" role="switch" /><span class="sw" aria-hidden="true"></span><span>Frame rate</span></label>
                 </div>
               </div>
             </div>
@@ -1429,21 +1343,30 @@
         <button class="close-dialog" aria-label="Close">×</button
         ><img src="./favicon.svg" alt="" width="54" height="54" />
         <h2>BridgeSketch 3D</h2>
-        <p>A quick visual tool for bridge concepts.</p>
+        <p>Concept geometry for early discussions and presentations, not structural design.</p>
         <p id="about-release"></p>
         <p>By Anthony Chéruel · open source under the MIT License</p>
-        <button type="button" id="sketchy-start" class="frog-play" title="Psst… you can also type « sketchy »"
-          ><img src="./sketchy.svg" alt="" width="44" height="44" /><span><b>Meet Sketchy</b
-          ><small>Our mascot has a secret bridge game</small></span></button
+        <button type="button" id="sketchy-start" class="frog-play"
+          ><img src="./sketchy.svg" alt="" width="44" height="44" /><span><b>Sketchy</b
+          ><small>A small bridge game</small></span></button
         >
         <p class="hint">
           Starfield and grass species adapted from CK42BB/procedural-stars-threejs and procedural-grass-threejs (MIT);
           atmosphere after Hillaire 2020 (sebh/UnrealEngineSkyAtmosphere, MIT) and Bruneton 2008 (BSD); Preetham sky
           after Tw1ddle/Sky-Shader and the three.js Sky object (MIT); river details after Noniv/web-ocean (MIT).
         </p>
+        <h3>Version 0.11.0</h3>
+        <ul>
+          <li>Light: softer shade, contact shadows, sun shafts, clouds with relief, coloured reflections on water.</li>
+          <li>Dark weathered concrete, with board joints and rain streaks.</li>
+          <li>Timber decks: dark planks square to the road, laid on the girders; timber railings stop at the abutments.</li>
+          <li>Cable-stayed bridges: tower and pier in concrete or steel, their sections and sizes, colour of the stays.</li>
+          <li>The ground beyond the terrain can be removed; trees and hills there are now optional.</li>
+          <li>Fewer groups of parameters, shorter texts.</li>
+        </ul>
         <h3>Version 0.10.0</h3>
         <p>
-          New bridge types: steel girders with a timber deck (acier-bois), concrete T-beams, buried frames under fill and
+          New bridge types: steel girders with a timber deck, concrete T-beams, buried frames under fill and
           cable-stayed bridges (fan, semi-fan or harp, one or two planes of stays); spans from 3 m. A bridge sent by
           QuickerAtlas starts from its public record (type, size, lanes, skew, traffic), each value marked atlas or
           estimated, with its twin bridge beside it. Up to four options of a project compared on the same site with a
@@ -1461,7 +1384,7 @@
         </p>
         <h3>Version 0.9.0</h3>
         <p>
-          Rigid frames (portiques) in reinforced concrete: straight or parabolic gussets at the walls, a slab that also
+          Rigid frames in reinforced concrete: straight or parabolic gussets at the walls, a slab that also
           deepens at the abutments. Decks up to 60 m wide; a grass median with trees, paved over the bridge if wanted,
           continued along the approaches; double-arm lights in the median. Wingwalls in the abutment plane with a top
           sloping 2H:1V. On an imported site, the opening under the deck is cleared of the measured embankment, a road
@@ -1472,133 +1395,6 @@
           3D buildings around an imported site: QuickerAtlas reads the OpenFreeMap vector tiles of the block (building
           footprints and heights from OpenStreetMap) and sends them with the terrain; they stand white on the measured
           ground, off the modelled bridge, and the « 3D buildings » box of the site panel hides them.
-        </p>
-        <h3>Version 0.8.0</h3>
-        <p>
-          Up to four independent bridges: a bar just above the parameter tabs switches between them, and « Arrange »
-          opens a top view of the site to place them (applied at once) and copy parameters from one to another; the
-          exports are those of the bridge being edited. Ground imagery picker for an imported site (grass or any image
-          sent by QuickerAtlas), zone editing laid out like QuickerAtlas, grass tufts that can be turned off, an optional
-          morning mist, rolling wheels. Fixed: a site road drawn under a bridge is no longer cut, road embankments have
-          the grass of the bridge embankments, the slope in front of an abutment follows the ground.
-        </p>
-        <h3>Version 0.7.3</h3>
-        <p>
-          File › Export to QuickerBridge: the bridge becomes a QuickerBridge project (spans, continuity, steel or NEBT
-          girder, slab and wearing-surface loads, girder count and spacing, overhang, carriageway and skew for the
-          simplified method), downloaded as .json or opened directly in QuickerBridge. The credit of the image draped on
-          an imported terrain is shown in the view.
-        </p>
-        <h3>Version 0.7.2</h3>
-        <p>
-          The camera views (3D, Plan, Elevation, Section) have their own switch beside the scene menu; weather, season
-          and render quality are rows of buttons that apply at once. Each traffic lane can be reversed (two lanes the
-          same way are possible). Winter trees are bare. Embankments keep the colour of the ground. No pedestal under
-          pier columns; the abutment footing continues under the return walls. Forest density on the default terrain.
-          Smooth shores for imported lakes and rivers. Glow is always on.
-        </p>
-        <h3>Version 0.7.1</h3>
-        <p>
-          Two bridges, each on its own: « Add bridge B » makes an exact copy of bridge A, then the « Bridge A / Bridge B »
-          switch at the top of the panel chooses the one that the whole panel edits. Works with or without an imported
-          terrain. Bridge B is placed by dragging it on a small plan (round handle to turn it). The terrain import is a
-          two-column workspace: the map on the left, where the bridge and the zones are moved directly (click, Shift +
-          drag to frame several, drag to move, Delete, Ctrl + Z), the settings on the right. The meadow grows on every
-          open ground of an imported site, and the satellite image can be taken off and put back.
-        </p>
-        <h3>Version 0.6.9</h3>
-        <p>
-          Imported sites made faithful and editable: water visible from above, measured ground kept under the bridge (a
-          conflict is reported instead of a dug valley), sun path turned with geographic north.
-          A neutral bridge to set before placing it on the site; water, river, forest, grass and road zones editable here
-          without a new extraction, with a manual water level; road markings and traffic on the imported roads. Bridge B:
-          a second, independent bridge on the same site. Transfers from QuickerAtlas are acknowledged (received,
-          applied), and File › Save complete project keeps bridges, site and zones in one .bs3dproject file.
-        </p>
-        <h3>Version 0.6.8</h3>
-        <p>
-          Import DTM/DSM: pick a block on the satellite map in QuickerAtlas (LiDAR 1 m from NRCan, water, forest and road
-          zones you can edit, the bridge axis) and place the bridge on the real terrain, with its fills, cones and
-          footings on the ground. Truss footbridges: trusses outside the curbs so the approach curbs run straight on,
-          bearings on wider caps and seats, hollow rounded tubes. Complete IFC export: curbs, railings, approaches,
-          markings, street lights and bolts, one clean solid per member.
-        </p>
-        <h3>Version 0.6.7</h3>
-        <p>
-          Medium quality and a stylised gradient sky for every example, without the grey haze; quality and season in
-          the view menu; the same wheel zoom step on every mouse, whatever the frame rate; messages clear themselves
-          within 10 s; adjustable cross-frame spacing for steel girders; 1.5 m abutment footings; no column plinth
-          under box girders; trusses: any height, I-section floor beams, no knee braces on pony trusses; the IFC export
-          opens a free online viewer.
-        </p>
-        <h3>Version 0.6.6</h3>
-        <p>
-          IFC export (File › Export IFC…) in IFC 2x3 for Revit, IFC 4 and IFC 4.3 with IfcBridge; steel truss
-          footbridges (pony or through, Warren, Pratt or Howe); an architectural formliner on the abutments; realistic
-          procedural cars and trucks; weather and birds in the view menu, which now stays open, with the time of day on
-          its own bar; a cyclist on every sidewalk and a faster left lane; plinths without a bottom chamfer; the urban
-          setting shelved. Sketchy can now charge a super jump, fly with a cape and bonk everything in free roam.
-        </p>
-        <h3>Version 0.6.5</h3>
-        <p>
-          A clear view: the 3D view and the parameters use the whole window, the views, camera modes, time of day and
-          display switches gather in one drop-down in the top-right corner, Copy link and Export GLB moved to the File
-          menu and the model facts to the foot of the parameters. A GitHub link in the top bar, falling leaves and rain
-          no longer bunch up in the Plan and Elevation views, the time runs in the Fall river example, and the layout
-          holds on an unfolded Galaxy Z Fold in landscape. And Sketchy, our new mascot, has a secret game.
-        </p>
-        <h3>Version 0.6.4</h3>
-        <p>
-          A physical atmosphere as the default sky (with a real afterglow at dusk), a livelier river, icons on the
-          parameter tabs, a collapsible parameters panel, a lower top bar, span lengths under the Elevation view, High
-          quality with glow and no birds by default, and a new first example: Fall river, five steel spans.
-        </p>
-        <h3>Version 0.6.3</h3>
-        <p>
-          A redrawn launch screen where the bridge itself fills in as the scene loads, the road profile moved to the
-          File menu with plan coordinates X, Y (reference point and bearing at the west axis) for curved alignments,
-          and summer-green aspen foliage.
-        </p>
-        <h3>Version 0.6.2</h3>
-        <p>
-          A road profile table (chainage from the west abutment axis, elevations from a chosen datum) with CSV export,
-          full-size procedural trains, fuller tree crowns with denser woods and shrubs, more natural painted girders,
-          no cast shadows at night, a clean 3D view without its title, a flush abutment side and tapered caps that meet
-          their columns, and a much faster Reveal structure.
-        </p>
-        <h3>Version 0.6.1</h3>
-        <p>
-          New pier shapes (rounded or pointed wall ends, flared hammerheads, inclined portals, V piers), an optional light bloom, realistic example concepts,
-          faster parameter edits, clear-coat vehicles with contact shadows and a realistic paint mix, and gull-like
-          birds. Folded parameter groups with a value summary, a reorganised Site tab, formulas in the numeric fields (for
-          example <code>=2*17.4</code> or <code>(12+3)/2</code>), a File menu with Open, Save, Undo and Redo
-          (Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y), a modified marker, a local autosave with a restore offer, and an option to
-          turn the birds off.
-        </p>
-        <h3>Version 0.6.0</h3>
-        <p>
-          Crowned or uniformly sloped deck, continuous girders by default, NEBT intermediate diaphragms and full-width
-          haunches, girder screens, linear cap tapers, the Samuel-De Champlain architectural railing, a 3 m post grid
-          and railings continued over the return walls, crowned and ditched crossing roads (one-way pairs), open-ground
-          spans, a double truck, a seeded starfield, three grass species, concrete finishes, a high-quality PNG snapshot
-          and a phone layout.
-        </p>
-        <h3>Version 0.5.6</h3>
-        <p>
-          Time runs by default (15 min every 5 s, stop with ❚❚), golden hour before sunset (19:00), 1–4 concrete
-          boxes under one deck, a meandering river in the profile-following terrain, Orbit off by default, Stats at the
-          bottom centre.
-        </p>
-        <h3>Version 0.5.5</h3>
-        <p>
-          New structural systems: prestressed concrete box girders, rigid frames (portique), strutted frames with
-          inclined legs, concrete or steel deck arches and tied arches. MTQ Type 311 barrier and 311 A+B steel rail,
-          12 m street lights with a single davit arm, autumn scenery with falling leaves, moving cloud shadows, pier
-          water marks and a terrain that can follow the road profile. Faster rendering: Balanced by default, an Auto
-          quality, tree and grass levels of detail, on-demand shadows and a Stats overlay.
-        </p>
-        <p class="hint">
-          Concept visualization only. This tool does not perform structural design or verify code compliance.
         </p>
         <button class="primary">Back to concept</button>
       </form>

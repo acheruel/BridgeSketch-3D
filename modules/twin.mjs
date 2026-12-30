@@ -25,7 +25,7 @@ export const ROLE_COLOURS = { A: '#102d41', B: '#A8480A', C: '#0072B2', D: '#007
 export const REACH = 2000;
 // One scene for every bridge: site, sky, light, weather, rendering and traffic display.
 export const SCENE_KEYS = ['version', 'environment', 'terrainMode', 'terrainShape', 'sceneWidth', 'background', 'timeOfDay', 'timeFlow',
-  'seed', 'forestDensity', 'groundGrass', 'mist', 'waterStyle', 'skyMode', 'skyModel', 'renderQuality', 'fog', 'weather', 'bloom', 'birds', 'showTraffic', 'movingTraffic',
+  'seed', 'forestDensity', 'surroundings', 'groundGrass', 'mist', 'waterStyle', 'skyMode', 'skyModel', 'renderQuality', 'fog', 'weather', 'bloom', 'birds', 'showTraffic', 'movingTraffic',
   'trainStyle', 'twin', 'options'];
 const pick = (c, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(c, k)).map(k => [k, structuredClone(c[k])]));
 export const bridgeKeys = () => Object.keys(defaults).filter(k => !SCENE_KEYS.includes(k));

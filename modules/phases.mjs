@@ -261,11 +261,12 @@ export function slice(geometry, sign, cuts, inverse, metres = 2) {
 // Own copy of a shared material (three.js would copy its uniforms by value).
 function ownMaterial(source) {
   const mat = source.clone();
-  mat.userData = { ...source.userData, ...(source.userData.weathered ? { weathered: { value: source.userData.weathered.value } } : {}) };
+  mat.userData = { ...source.userData, ...(source.userData.weathered ? { weathered: { value: source.userData.weathered.value } } : {}), ...(source.userData.aged ? { aged: { value: source.userData.aged.value } } : {}) };
   mat.customProgramCacheKey = () => source.customProgramCacheKey();
   mat.onBeforeCompile = (shader, renderer) => {
     source.onBeforeCompile.call(mat, shader, renderer);
     if (mat.userData.weathered) shader.uniforms.weathered = mat.userData.weathered;
+    if (mat.userData.aged) shader.uniforms.concreteAged = mat.userData.aged; // 0.11.0
   };
   return mat;
 }
@@ -296,7 +297,7 @@ export function buildWorks({ c, model, existing, old, materials }) {
     last = lastStep(plan);
   root.name = 'Construction phases';
   // The existing bridge keeps its own colours, darkened by age.
-  const aged = { steel: ownMaterial(materials.steel), steelFascia: ownMaterial(materials.steelFascia), concrete: ownMaterial(materials.concrete), edge: ownMaterial(materials.edge) };
+  const aged = { steel: ownMaterial(materials.steel), steelFascia: ownMaterial(materials.steelFascia), concrete: ownMaterial(materials.concrete), pierConcrete: ownMaterial(materials.pierConcrete), edge: ownMaterial(materials.edge) };
   applyFinishes(existing, aged);
   for (const mat of Object.values(aged)) mat.color.multiplyScalar(0.8), made.push(mat);
   const agedFor = new Map(Object.keys(aged).map(k => [materials[k], aged[k]]));

@@ -1,8 +1,9 @@
-// BridgeSketch 3D · 0.10.0: cable-stayed bridge. Concrete pylons on two separate legs (portal or A) with one plane of
+// BridgeSketch 3D · 0.10.0: cable-stayed bridge. Pylons on two separate legs (portal or A) with one plane of
 // stays along each deck edge, or a single mast through the median with one plane in the axis; harp, fan or semi-fan
 // stays. Concept geometry only: proportions follow common practice (pylon height over main span, stay spacing).
 import * as T from 'three';
 import { bearingPositions, crossAt, frame, profile, pylonHeight, pylonSupports, roadLayout, stations, supportStation } from './geometry.mjs';
+import { toCreasedNormals } from '../vendor/BufferGeometryUtils.js';
 import { box, profiledSupportWall, rect, supportBasis, supportPoint, sweep } from './sections.mjs';
 import { loft } from './systems.mjs';
 
@@ -14,8 +15,9 @@ export function stayLayout(c) {
     central = c.cablePlanes === 'central',
     half = c.width / 2,
     // Leg section: across the road, along the road.
-    across = central ? Math.min(2.2, c.medianWidth - 0.7) : Math.max(1.4, Math.min(3.6, H / 22)),
-    along = central ? Math.max(2.6, Math.min(5, H / 13)) : across * 1.45,
+    // 0.11.0: or the size that was chosen (a central mast stays within its median).
+    across = central ? Math.min(c.pylonAcross || 2.2, c.medianWidth - 0.7) : c.pylonAcross || Math.max(1.4, Math.min(3.6, H / 22)),
+    along = c.pylonAlong || (central ? Math.max(2.6, Math.min(5, H / 13)) : across * 1.45),
     a = c.pylonShape === 'a' && !central,
     // Legs of an A lean towards each other above the deck: wide enough there for the traffic envelope.
     foot = central ? 0 : (half + 0.95 + across / 2) / (a ? Math.max(0.6, 1 - TRAFFIC / H) : 1),
@@ -106,19 +108,21 @@ export function addStays(c, m, structure) {
           d = high.map((v, k) => v - low[k]),
           l = Math.hypot(...d),
           sleeve = Math.min(2.4, l * 0.1);
-        tube(structure, m.sdc, low, high, g.central ? 0.13 : 0.1, 'Stay cable');
+        tube(structure, m.stay, low, high, g.central ? 0.13 : 0.1, 'Stay cable');
         tube(structure, m.railing, low, low.map((v, k) => v + (d[k] / l) * sleeve), g.central ? 0.21 : 0.17, 'Stay anchorage');
       }
   }
 }
 
-// Leg ring: chamfered rectangle `a` (across) × `b` (along) round a point of the support line, at level y.
-function legRing(c, s, u, y, a, b) {
+// Leg ring `a` (across) × `b` (along) round a point of the support line, at level y: chamfered rectangle, octagon or
+// (0.11.0) ellipse of 28 sides.
+function legRing(c, s, u, y, a, b, shape = 'rectangular') {
   const f = supportBasis(c, s, u),
-    k = 0.16,
+    k = shape === 'octagonal' ? Math.min(a, b) * 0.293 : 0.16,
     x = a / 2,
-    z = b / 2;
-  return [
+    z = b / 2,
+    points = shape === 'round' ? Array.from({ length: 28 }, (_, i) => [x * Math.cos((i * Math.PI) / 14), z * Math.sin((i * Math.PI) / 14)]) : null;
+  return (points ?? [
     [-x + k, -z],
     [x - k, -z],
     [x, -z + k],
@@ -127,54 +131,79 @@ function legRing(c, s, u, y, a, b) {
     [-x + k, z],
     [-x, z - k],
     [-x, -z + k],
-  ].map(([p, q]) => [f.x + f.ax * p - f.az * q, y, f.z + f.az * p + f.ax * q]);
+  ]).map(([p, q]) => [f.x + f.ax * p - f.az * q, y, f.z + f.az * p + f.ax * q]);
 }
 
-// Pylon at support j: seatAt(u) is the level of the bearing seat (the top of the cross-beam under the deck).
+// Pylon at support j: seatAt(u) is the level of the bearing seat (the top of the cross-beam under the deck). 0.11.0: the
+// tower (from the seat up) and its pier (below, with the cross-beam under the deck) have their own material and section.
 export function addPylon(c, m, structure, j, earth, seatAt) {
   const g = stayLayout(c),
     s = stations(c)[j],
     deck = profile(c, s),
     bearings = bearingPositions(c).map(Math.abs),
     beamDepth = Math.max(1.4, Math.min(3.2, c.width / 9)),
-    beamWidth = Math.max(2.2, g.along * 0.8);
-  const add = (rings, name) => {
-    const mesh = loft(rings, m.concrete, name);
+    beamWidth = Math.max(2.2, g.along * 0.8),
+    towerMat = c.pylonMaterial === 'steel' ? m.steelTower : m.concrete,
+    pierMat = c.pylonPierMaterial === 'steel' ? m.steelTower : m.concrete,
+    towerShape = c.pylonSection,
+    pierShape = c.pylonPierSection === 'same' ? towerShape : c.pylonPierSection;
+  const add = (rings, name, mat) => {
+    const mesh = loft(rings, mat, name);
+    if (rings[0].length > 8) mesh.geometry = toCreasedNormals(mesh.geometry, 0.5);
     structure.add(mesh);
     return mesh;
   };
+  const ring = (u, y, a, b, shape) => legRing(c, s, u, y, a, b, shape),
+    // Bearing slab between a pier and a tower of another section or size, or a steel tower on concrete.
+    base = (u, y, a, b, name) => add([ring(u, y - 0.6, a, b, 'rectangular'), ring(u, y, a, b, 'rectangular')], name, pierMat);
   if (g.central) {
     // Mast through the median, on a flared pier with a hammerhead under the box.
     const tip = Math.max(...bearings) + 0.9,
       seat = seatAt(0),
-      pier = Math.max(g.across * 1.5, Math.min(tip * 1.1, c.width * 0.28));
-    profiledSupportWall(structure, m.concrete, c, s, -tip, tip, beamWidth + 0.6, u => seatAt(u) - beamDepth * (1 - 0.45 * Math.min(1, Math.max(0, (Math.abs(u) - pier / 2) / Math.max(0.1, tip - pier / 2)))), u => seatAt(u), [-pier / 2, pier / 2]).name = 'Pylon cross-beam';
-    add([legRing(c, s, 0, earth, pier, g.along * 1.25), legRing(c, s, 0, seat - beamDepth + 0.05, pier, g.along * 1.1)], 'Pylon leg');
-    add([legRing(c, s, g.axis, seat - 0.4, g.across, g.along), legRing(c, s, g.axis, deck + g.H, g.across * 0.8, g.along * 0.62)], 'Pylon mast');
+      pier = c.pylonPierAcross || Math.max(g.across * 1.5, Math.min(tip * 1.1, c.width * 0.28)),
+      long = c.pylonPierAlong || g.along * 1.25;
+    profiledSupportWall(structure, pierMat, c, s, -tip, tip, beamWidth + 0.6, u => seatAt(u) - beamDepth * (1 - 0.45 * Math.min(1, Math.max(0, (Math.abs(u) - pier / 2) / Math.max(0.1, tip - pier / 2)))), u => seatAt(u), [-pier / 2, pier / 2].filter(u => Math.abs(u) < tip)).name = 'Pylon cross-beam';
+    add([ring(0, earth, pier, long, pierShape), ring(0, seat - beamDepth + 0.05, pier, long * (c.pylonPierAlong ? 1 : 0.88), pierShape)], 'Pylon pier', pierMat);
+    add([ring(g.axis, seat - 0.4, g.across, g.along, towerShape), ring(g.axis, deck + g.H, g.across * 0.8, g.along * 0.62, towerShape)], 'Pylon mast', towerMat);
     const f = supportBasis(c, s, 0);
-    box(structure, m.concrete, f.x, earth - 0.7, f.z, pier + 4, 2.6, g.along * 1.25 + 4, f.angle).name = 'Pylon footing';
+    box(structure, m.concrete, f.x, earth - 0.7, f.z, pier + 4, 2.6, long + 4, f.angle).name = 'Pylon footing';
     return;
   }
+  const top = Math.min(seatAt(-g.foot), seatAt(g.foot)),
+    // The pier widens by 22 % down to its footing, unless its size was chosen.
+    pa = c.pylonPierAcross || g.across,
+    pb = c.pylonPierAlong || g.along,
+    ka = c.pylonPierAcross ? 1 : 1.22,
+    kb = c.pylonPierAlong ? 1 : 1.22,
+    step = pierShape !== towerShape || pierMat !== towerMat || pa !== g.across || pb !== g.along;
   for (const side of [-1, 1]) {
     const at = y => side * legAt(g, y - deck),
-      levels = [
-        [earth, 1.22],
-        [deck - 0.4, 1],
-        [deck + g.H * (g.a ? g.neck : 1), g.a ? 0.86 : 0.78],
-      ];
-    add(levels.map(([y, k]) => legRing(c, s, at(y), y, g.across * k, g.along * k)), 'Pylon leg');
+      k = g.a ? 0.86 : 0.78,
+      head = deck + g.H * (g.a ? g.neck : 1);
+    add([ring(at(earth), earth, pa * ka, pb * kb, pierShape), ring(at(top), top - (step ? 0.6 : 0), pa, pb, pierShape)], 'Pylon pier', pierMat);
+    if (step) base(at(top), top, Math.max(pa, g.across) + 0.3, Math.max(pb, g.along) + 0.3, 'Pylon pier cap');
+    // Straight up to the deck, then leaning and tapering to the top.
+    add(
+      [
+        [top, 1],
+        [deck, 1],
+        [head, k],
+      ].map(([y, q]) => ring(at(y), y, g.across * q, g.along * q, towerShape)),
+      'Pylon leg',
+      towerMat,
+    );
     const f = supportBasis(c, s, side * g.foot);
-    box(structure, m.concrete, f.x, earth - 0.7, f.z, g.across * 1.22 + 3, 2.6, g.along * 1.22 + 3, f.angle).name = 'Pylon footing';
+    box(structure, m.concrete, f.x, earth - 0.7, f.z, pa * ka + 3, 2.6, pb * kb + 3, f.angle).name = 'Pylon footing';
   }
   // Cross-beam under the deck, between the legs: it carries the bearings.
-  profiledSupportWall(structure, m.concrete, c, s, -g.foot, g.foot, beamWidth, u => seatAt(u) - beamDepth, u => seatAt(u)).name = 'Pylon cross-beam';
+  profiledSupportWall(structure, pierMat, c, s, -g.foot, g.foot, beamWidth, u => seatAt(u) - beamDepth, u => seatAt(u)).name = 'Pylon cross-beam';
   const strut = (y, depth) => {
     const p = supportPoint(c, s, -legAt(g, y), 0),
       q = supportPoint(c, s, legAt(g, y), 0),
       f = supportBasis(c, s, 0);
-    box(structure, m.concrete, f.x, deck + y, f.z, Math.hypot(q[0] - p[0], q[2] - p[2]) - g.across * 0.6, depth, g.along * 0.6, f.angle).name = 'Pylon cross-beam';
+    box(structure, towerMat, f.x, deck + y, f.z, Math.hypot(q[0] - p[0], q[2] - p[2]) - g.across * 0.6, depth, g.along * 0.6, f.angle).name = 'Pylon cross-beam';
   };
-  if (g.a) add([legRing(c, s, 0, deck + g.H * g.neck - 1.5, g.across * 1.75, g.along * 0.9), legRing(c, s, 0, deck + g.H + 0.6, g.across * 1.2, g.along * 0.66)], 'Pylon head');
+  if (g.a) add([ring(0, deck + g.H * g.neck - 1.5, g.across * 1.75, g.along * 0.9, towerShape), ring(0, deck + g.H + 0.6, g.across * 1.2, g.along * 0.66, towerShape)], 'Pylon head', towerMat);
   else {
     const depth = Math.max(1.2, g.H / 26);
     strut(g.H - depth * 0.9, depth);

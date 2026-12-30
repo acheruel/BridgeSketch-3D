@@ -54,7 +54,7 @@ const upsample = new T.ShaderMaterial({
   depthWrite: false,
 });
 
-// 0.10.0, High quality only: contact shadows. Ambient occlusion read from the depth buffer at half resolution (radius in
+// 0.10.0: contact shadows (0.11.0: on Medium too, with 8 directions instead of 14). Ambient occlusion read from the depth buffer at half resolution (radius in
 // metres, so the joint of a bearing darkens the same from every distance), then a depth-aware blur. Positions come from the
 // inverse projection, so the orthographic views work too.
 const occlusion = new T.ShaderMaterial({
@@ -64,10 +64,11 @@ const occlusion = new T.ShaderMaterial({
     projection: { value: new T.Matrix4() },
     unproject: { value: new T.Matrix4() },
     radius: { value: 0.9 },
+    count: { value: 14 }, // 0.11.0: fewer directions on Medium
   },
   vertexShader,
   fragmentShader: `
-    uniform highp sampler2D depth; uniform vec2 texel; uniform mat4 projection, unproject; uniform float radius;
+    uniform highp sampler2D depth; uniform vec2 texel; uniform mat4 projection, unproject; uniform float radius; uniform int count;
     varying vec2 vUv;
     vec3 at(vec2 uv) {
       vec4 p = unproject * vec4(vec3(uv, texture2D(depth, uv).r) * 2.0 - 1.0, 1.0);
@@ -90,12 +91,13 @@ const occlusion = new T.ShaderMaterial({
       span = min(span * grow, vec2(0.125));
       float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, sum = 0.0;
       for (int i = 0; i < 14; i++) {
-        float k = (float(i) + 0.5) / 14.0, angle = float(i) * 2.3999632 + turn;
+        if (i >= count) break;
+        float k = (float(i) + 0.5) / float(count), angle = float(i) * 2.3999632 + turn;
         vec3 v = at(vUv + vec2(cos(angle), sin(angle)) * span * k) - p;
         float vv = dot(v, v), rise = dot(v, n) - 0.02 - 0.0012 * abs(p.z);
         sum += max(0.0, rise) / sqrt(vv + 1e-4) * max(0.0, 1.0 - vv / (reach * reach));
       }
-      float open = clamp(1.0 - sum / 14.0 * 4.2, 0.0, 1.0);
+      float open = clamp(1.0 - sum / float(count) * 4.2, 0.0, 1.0);
       gl_FragColor = vec4(mix(1.0, open, fade), -p.z, 0.0, 1.0);
     }`,
   depthTest: false,
@@ -120,19 +122,58 @@ const occlusionBlur = new T.ShaderMaterial({
   depthWrite: false,
 });
 
+// 0.11.0: sun shafts: the bright sky around the sun, smeared away from it at an eighth of the resolution, so that piers, stays
+// and trees in front of it cut rays through the haze (Mitchell, « Volumetric Light Scattering as a Post-Process », GPU Gems 3).
+const shafts = new T.ShaderMaterial({
+  uniforms: { src: { value: null }, sun: { value: new T.Vector2() } },
+  vertexShader,
+  fragmentShader: `
+    uniform sampler2D src; uniform vec2 sun; varying vec2 vUv;
+    void main() {
+      vec2 stride = (sun - vUv) * 0.72 / 18.0, at = vUv + stride * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec3 sum = vec3(0.0); float weight = 1.0, total = 0.0;
+      for (int i = 0; i < 18; i++) {
+        sum += min(texture2D(src, at).rgb, vec3(1.5)) * weight; total += weight;
+        weight *= 0.93; at += stride;
+      }
+      gl_FragColor = vec4(sum / total, 1.0);
+    }`,
+  depthTest: false,
+  depthWrite: false,
+});
+
+// 0.11.0: the last pass also grades the image like a film print: a little sharpening that never overshoots its neighbours,
+// contrast around middle grey, cool shade against warm light, and half a level of noise against banding in the sky.
 const composite = new T.ShaderMaterial({
-  uniforms: { scene: { value: null }, bloom: { value: null }, strength: { value: 0.1 }, vignette: { value: 0.12 }, contact: { value: null }, contacts: { value: 0 } },
+  uniforms: {
+    scene: { value: null }, bloom: { value: null }, strength: { value: 0.1 }, vignette: { value: 0.12 }, contact: { value: null }, contacts: { value: 0 },
+    texel: { value: new T.Vector2() }, grade: { value: 0 }, warmth: { value: 0 }, rays: { value: null }, raysTint: { value: new T.Color(0, 0, 0) },
+  },
   toneMapped: false,
   vertexShader,
   fragmentShader: `
-    uniform sampler2D scene, bloom, contact; uniform float strength, vignette, contacts;
+    uniform sampler2D scene, bloom, contact, rays; uniform float strength, vignette, contacts, grade, warmth; uniform vec2 texel; uniform vec3 raysTint;
     varying vec2 vUv;
     void main() {
       vec4 base = texture2D(scene, vUv);
+      if (grade > 0.0) {
+        vec3 a = texture2D(scene, vUv + vec2(texel.x, 0.)).rgb, b = texture2D(scene, vUv - vec2(texel.x, 0.)).rgb,
+          c = texture2D(scene, vUv + vec2(0., texel.y)).rgb, d = texture2D(scene, vUv - vec2(0., texel.y)).rgb;
+        base.rgb = clamp(base.rgb + (base.rgb - (a + b + c + d) * 0.25) * 0.35 * grade, min(base.rgb, min(min(a, b), min(c, d))), max(base.rgb, max(max(a, b), max(c, d))));
+      }
       // less on what the sun lights: occlusion removes light of the sky, not of the sun
       if (contacts > 0.0) base.rgb *= 1.0 - (1.0 - texture2D(contact, vUv).r) * contacts * (1.0 - 0.45 * smoothstep(0.45, 0.95, dot(base.rgb, vec3(0.2126, 0.7152, 0.0722))));
       vec2 q = vUv - 0.5;
       vec3 col = (base.rgb + texture2D(bloom, vUv).rgb * strength) * (1.0 - vignette * dot(q, q) * 2.0);
+      if (raysTint.r > 0.0) { vec3 beam = texture2D(rays, vUv).rgb * raysTint; col = 1.0 - (1.0 - min(col, vec3(1.0))) * (1.0 - min(beam, vec3(1.0))); }
+      if (grade > 0.0) {
+        col = clamp(col, 0.0, 1.0);
+        float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        vec3 bent = mix(col, col * col * (3.0 - 2.0 * col), 0.2);
+        bent = mix(vec3(dot(bent, vec3(0.2126, 0.7152, 0.0722))), bent, 1.03);
+        bent *= mix(vec3(0.965, 0.995, 1.05), vec3(1.0) + vec3(0.03, 0.006, -0.045) * (0.5 + warmth), smoothstep(0.12, 0.7, l));
+        col = mix(col, bent, grade) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+      }
       gl_FragColor = vec4(min(col, vec3(1.0)), base.a);
     }`,
   depthTest: false,
@@ -148,7 +189,9 @@ export function createPost(renderer, { levels = 5 } = {}) {
   quad.frustumCulled = false;
   let sceneTarget = null,
     mips = [],
-    contacts = null;
+    contacts = null,
+    beam = null;
+  const at = new T.Vector3();
   const pass = (material, out) => {
     quad.material = material;
     renderer.setRenderTarget(out);
@@ -157,8 +200,8 @@ export function createPost(renderer, { levels = 5 } = {}) {
   const release = () => {
     sceneTarget?.depthTexture?.dispose();
     sceneTarget?.dispose();
-    for (const t of [...mips, ...(contacts ?? [])]) t.dispose();
-    contacts = null;
+    for (const t of [...mips, ...(contacts ?? []), ...(beam ? [beam] : [])]) t.dispose();
+    contacts = beam = null;
   };
   const resize = ao => {
     renderer.getDrawingBufferSize(size);
@@ -179,10 +222,11 @@ export function createPost(renderer, { levels = 5 } = {}) {
       h = Math.max(1, h >> 1);
       mips.push(target(w, h));
     }
+    beam = target(mips[2].width, mips[2].height);
   };
   return {
     // Strength 0 renders straight to the canvas (Performance tier, or post-processing turned off).
-    render(scene, view, { strength = 0.1, threshold = 0.82, vignette = 0.08, ao = 0, paint = null } = {}) {
+    render(scene, view, { strength = 0.1, threshold = 0.82, vignette = 0.08, ao = 0, aoSamples = 14, grade = 0, warmth = 0, sun = null, shaft = 0, shaftColor = null, paint = null } = {}) {
       // 0.10.0: paint(target) draws the scene itself (two options, one on each side of the curtain).
       if (!(strength > 0) && !(ao > 0)) {
         renderer.setRenderTarget(null);
@@ -201,6 +245,7 @@ export function createPost(renderer, { levels = 5 } = {}) {
           texel = occlusionBlur.uniforms.texel.value;
         occlusion.uniforms.depth.value = sceneTarget.depthTexture;
         occlusion.uniforms.texel.value.set(1 / a.width, 1 / a.height);
+        occlusion.uniforms.count.value = aoSamples;
         occlusion.uniforms.projection.value.copy(view.projectionMatrix);
         occlusion.uniforms.unproject.value.copy(view.projectionMatrixInverse);
         pass(occlusion, a);
@@ -222,6 +267,20 @@ export function createPost(renderer, { levels = 5 } = {}) {
         pass(downsample, mip);
         src = mip;
       });
+      // Shafts: only when the sun is in front of the camera and not far outside the frame.
+      const tint = composite.uniforms.raysTint.value.setRGB(0, 0, 0);
+      if (sun && shaft > 0 && view.isPerspectiveCamera && at.copy(sun).transformDirection(view.matrixWorldInverse).z < -0.05) {
+        const depth = -at.z;
+        at.set((at.x / depth) * view.projectionMatrix.elements[0], (at.y / depth) * view.projectionMatrix.elements[5], 0);
+        const power = shaft * (1 - T.MathUtils.smoothstep(Math.max(Math.abs(at.x), Math.abs(at.y)), 0.95, 1.6));
+        if (power > 0.01) {
+          shafts.uniforms.src.value = mips[2].texture;
+          shafts.uniforms.sun.value.set(at.x * 0.5 + 0.5, at.y * 0.5 + 0.5);
+          pass(shafts, beam);
+          composite.uniforms.rays.value = beam.texture;
+          tint.copy(shaftColor).multiplyScalar(power);
+        }
+      }
       renderer.autoClear = false;
       for (let i = mips.length - 1; i > 0; i--) {
         upsample.uniforms.src.value = mips[i].texture;
@@ -233,6 +292,9 @@ export function createPost(renderer, { levels = 5 } = {}) {
       composite.uniforms.bloom.value = mips[0].texture;
       composite.uniforms.strength.value = strength;
       composite.uniforms.vignette.value = vignette;
+      composite.uniforms.texel.value.set(1 / size.x, 1 / size.y);
+      composite.uniforms.grade.value = grade;
+      composite.uniforms.warmth.value = warmth;
       pass(composite, null);
       renderer.autoClear = autoClear;
     },
