@@ -17,9 +17,10 @@ const detail = {
 };
 export const species = [
   // Heights read against a 7 m high, 12 m wide deck: young riverside trees rather than mature 15 m crowns.
-  { preset: 'Oak Small', leaf: 'oak', share: 0.45, height: [5, 8.5] },
-  { preset: 'Ash Small', leaf: 'ash', share: 0.33, height: [5.5, 9.5] },
-  { preset: 'Aspen Medium', leaf: 'aspen', share: 0.22, height: [6.5, 10.5] },
+  { preset: 'Oak Small', leaf: 'oak', share: 0.31, height: [5, 8.5] },
+  { preset: 'Ash Small', leaf: 'ash', share: 0.23, height: [5.5, 9.5] },
+  { preset: 'Aspen Medium', leaf: 'aspen', share: 0.16, height: [6.5, 10.5] },
+  { preset: 'Spruce', leaf: 'spruce', share: 0.3, height: [6.5, 12.5], evergreen: true },
 ];
 const cache = new Map();
 
@@ -95,10 +96,41 @@ export function clumpGeometry(points, { count = 12, seed = 1, scale = 1.25, minR
   return g;
 }
 
+// White spruce (0.12.0), 1 m tall: a trunk and whorls of folded cards, each showing a branch modelled needle by needle in Blender.
+function spruceGeometry(quality) {
+  const rng = seededRandom(977), far = quality === 'far', levels = far ? 12 : quality === 'performance' ? 18 : 30, per = far ? 5 : 6;
+  const branches = new T.CylinderGeometry(0.002, 0.013, 1, far ? 4 : 7, 1, true).translate(0, 0.5, 0);
+  const position = [], normal = [], uv = [], color = [], index = [];
+  for (let i = 0; i < levels; i++) {
+    const h = i / (levels - 1), y0 = 0.07 + 0.9 * h ** 0.93;
+    for (let k = 0; k < per; k++) {
+      const a = (k / per) * Math.PI * 2 + i * 2.4 + rng() * 0.5, L = (0.23 * (1 - h) ** 0.8 + 0.022) * (0.8 + rng() * 0.35), W = L * (far ? 0.42 : 0.31),
+        droop = -0.42 + 0.95 * h + (rng() - 0.5) * 0.18, cx = Math.cos(a), cz = Math.sin(a), y = y0 + (rng() - 0.5) * 0.02;
+      const at = (r, side, sag) => { const out = r * L * Math.cos(droop); return [cx * out - cz * side * W, y + r * L * Math.sin(droop) + sag, cz * out + cx * side * W]; };
+      const b = position.length / 3;
+      for (const [r, side, sag, u, v, shade] of [[0, -1, -0.12 * W, 0, 0, 0.6], [1, -1, -0.45 * W, 1, 0, 1.1], [0, 0, 0.1 * W, 0, 0.5, 0.6], [1, 0, 0.05 * W, 1, 0.5, 1.15], [0, 1, -0.12 * W, 0, 1, 0.6], [1, 1, -0.45 * W, 1, 1, 1.1]]) {
+        position.push(...at(r, side, sag));
+        const n = new T.Vector3(cx * 0.75 - cz * side * 0.35, 0.75, cz * 0.75 + cx * side * 0.35).normalize();
+        normal.push(n.x, n.y, n.z); uv.push(u, v); color.push(shade, shade, shade);
+      }
+      index.push(b, b + 1, b + 3, b, b + 3, b + 2, b + 2, b + 3, b + 5, b + 2, b + 5, b + 4);
+    }
+  }
+  const leaves = new T.BufferGeometry();
+  leaves.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  leaves.setAttribute('normal', new T.Float32BufferAttribute(normal, 3));
+  leaves.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  leaves.setAttribute('color', new T.Float32BufferAttribute(color, 3));
+  leaves.setIndex(index);
+  for (const g of [branches, leaves]) g.computeBoundingSphere();
+  return { branches, leaves, clumps: null };
+}
+
 // Unit-height geometries (1 m tall, base at the origin), cached across rebuilds.
 export function treeKit(quality = 'balanced') {
   if (cache.has(quality)) return cache.get(quality);
   const kit = species.map((sp, n) => {
+    if (sp.evergreen) return { ...sp, ...spruceGeometry(quality) };
     const tree = new Tree();
     tree.options.copy(structuredClone(TreePreset[sp.preset]));
     const { branches, leaves } = tree.createGeometry(detail[quality] ?? detail.balanced);
@@ -137,18 +169,25 @@ export function shrubGeometry() {
   return shrub;
 }
 
+const spruceSnow = `
+{
+  vec3 q=vLeafWorld*vec3(3.1,2.3,3.1);
+  float lie=sin(q.x+1.7*sin(q.z*.8+q.y))*sin(q.z*1.13+1.3*sin(q.x*.9))*.32+.5+.18*sin(q.x*4.7+2.*sin(q.z*3.9))*sin(q.z*5.3+q.y*3.);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.54,.58),smoothstep(.35,.75,lie+.25*vLeafHeight)*(gl_FrontFacing?.85:.2));
+}`;
+
 // Leaf material: alpha-tested texture, wind sway shared with the meadow, translucent back-lighting.
 // season: 'summer', 'snow' (frosted) or 'fall' (greyscale leaf texture recoloured by the autumn instance colours).
 // green (0.6.3): the aspen texture is an autumn-yellow branch; outside the fall season its luminance is recoloured
-// to a fresh aspen green.
-export function prepareLeafMaterial(material, season = 'summer', { green = false } = {}) {
+// to a fresh aspen green. spruce (0.12.0): in winter the snow lies in patches on top of the branches.
+export function prepareLeafMaterial(material, season = 'summer', { green = false, spruce = false } = {}) {
   const snow = season === 'snow' || season === true,
     fall = season === 'fall';
   green &&= !fall;
   material.side = T.DoubleSide;
   material.alphaTest = 0.5;
   material.roughness = 0.82;
-  material.customProgramCacheKey = () => 'bridgesketch-leaves-055' + (snow ? '-snow' : fall ? '-fall' : '') + (green ? '-green' : '');
+  material.customProgramCacheKey = () => 'bridgesketch-leaves-055' + (snow ? '-snow' : fall ? '-fall' : '') + (green ? '-green' : '') + (spruce ? '-spruce' : '');
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, grassUniforms);
     shader.vertexShader = shader.vertexShader
@@ -197,7 +236,7 @@ uniform vec3 sunDirection,sunColor;uniform float backlight;varying vec3 vLeafWor
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-diffuseColor.rgb*=mix(.74,1.15,smoothstep(.25,1.,vLeafHeight));${snow ? '\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.84,.84),.5);' : ''}`,
+diffuseColor.rgb*=mix(.74,1.15,smoothstep(.25,1.,vLeafHeight));${snow ? (spruce ? spruceSnow : '\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.84,.84),.5);') : ''}`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -245,7 +284,9 @@ export function addTrees(parent, m, trees, rng, { quality = 'balanced', season =
         return dummy.matrix.clone();
       }),
       colors = items.map(t =>
-        season === 'fall'
+        sp.evergreen
+          ? tint.setRGB(1.6, 1.42, 1.08).multiplyScalar(1 + (t.hue ?? 0) * 5).clone()
+          : season === 'fall'
           ? tint
               .copy(autumn[Math.floor(((t.hue ?? 0) / 0.06 + 0.5) * autumn.length * 0.999)])
               .offsetHSL(0, 0, ((t.scale - 1.8) * 0.04))
@@ -256,8 +297,8 @@ export function addTrees(parent, m, trees, rng, { quality = 'balanced', season =
       levels = kits.map((kit, level) =>
         [
           [kit[k].branches, m.bark, `EZ-Tree ${sp.preset} bark${level ? ' (far)' : ''}`],
-          // 0.7.2: winter trees are bare (they kept frosted leaves and foliage clumps).
-          [season !== 'snow' && kit[k].leaves, leafMaterial, `EZ-Tree ${sp.preset} leaves${level ? ' (far)' : ''}`],
+          // 0.7.2: winter trees are bare, but for the spruces.
+          [(season !== 'snow' || sp.evergreen) && kit[k].leaves, leafMaterial, `EZ-Tree ${sp.preset} leaves${level ? ' (far)' : ''}`],
           [season !== 'snow' && clumpMaterial && kit[k].clumps, clumpMaterial, `EZ-Tree ${sp.preset} foliage clumps${level ? ' (far)' : ''}`],
         ].filter(([geometry]) => geometry).map(([geometry, material, name]) => {
           const mesh = new T.InstancedMesh(geometry, material, items.length);

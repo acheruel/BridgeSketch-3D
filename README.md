@@ -29,7 +29,7 @@ To host it yourself, serve this repository with any static web server.
 
 - **Kenney** (CC0): Train Kit, City Kit Suburban and City Kit Commercial.
 - **[mint.gg](https://mint.gg/free-3d-models)** (CC0): car, truck and bus models, reworked in Blender.
-- **Poly Haven, ambientCG, OpenGameArt** (CC0): concrete, asphalt, grass, bark and water textures.
+- **ambientCG, OpenGameArt, Poly Haven** (CC0): bark, water and older surface textures. The concrete, steel, asphalt, riprap, ground and spruce textures were made in Blender for this project.
 - **MIT:** [Three.js](https://github.com/mrdoob/three.js), [EZ-Tree](https://github.com/dgreenheck/ez-tree), CK42BB procedural stars and grass, Tw1ddle Sky-Shader.
 
 Full credits: [models](models/SCENE_CREDITS.md), [vehicles](models/VEHICLE_CREDITS.md), [textures](textures/CREDITS.md).

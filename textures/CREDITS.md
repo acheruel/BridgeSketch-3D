@@ -1,11 +1,9 @@
 # Surface textures
 
-CC0 public-domain assets from Poly Haven, bundled locally. Older assets were converted to 1024 × 1024 WebP; the rough-concrete maps are the original 1K JPEGs. No runtime CDN requests.
+CC0 public-domain assets from Poly Haven, bundled locally. Older assets were converted to 1024 × 1024 WebP. No runtime CDN requests. Since 0.12.0 the concrete, asphalt, riprap, ground, weathering steel and spruce maps are original work made in Blender, see GENERATED.md.
 
-- Asphalt 01: https://polyhaven.com/a/asphalt_01 — Charlotte Baglioni / Dario Barresi; diffuse + normal, 2.1 m repeat.
+- Asphalt 01: https://polyhaven.com/a/asphalt_01 — Charlotte Baglioni / Dario Barresi; diffuse.
 - Concrete Wall 009: https://polyhaven.com/a/concrete_wall_009 — Charlotte Baglioni; diffuse + normal, 1.8 m repeat.
-- Rough Concrete: https://polyhaven.com/a/rough_concrete — Dimitrios Savva; diffuse + OpenGL normal + roughness, used for bridge concrete.
-- Riprap (approach cones and front slopes): procedural BridgeSketch texture, see GENERATED.md. The earlier Poly Haven Rock Ground maps were retired in 0.5.0.
 - Leafy Grass: https://polyhaven.com/a/leafy_grass — Charlotte Baglioni; diffuse, 2 m repeat.
 - License: https://polyhaven.com/license
 

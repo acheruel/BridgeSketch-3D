@@ -297,7 +297,7 @@ export function buildWorks({ c, model, existing, old, materials }) {
     last = lastStep(plan);
   root.name = 'Construction phases';
   // The existing bridge keeps its own colours, darkened by age.
-  const aged = { steel: ownMaterial(materials.steel), steelFascia: ownMaterial(materials.steelFascia), concrete: ownMaterial(materials.concrete), pierConcrete: ownMaterial(materials.pierConcrete), edge: ownMaterial(materials.edge) };
+  const aged = { steel: ownMaterial(materials.steel), steelFascia: ownMaterial(materials.steelFascia), concrete: ownMaterial(materials.concrete), edge: ownMaterial(materials.edge) };
   applyFinishes(existing, aged);
   for (const mat of Object.values(aged)) mat.color.multiplyScalar(0.8), made.push(mat);
   const agedFor = new Map(Object.keys(aged).map(k => [materials[k], aged[k]]));

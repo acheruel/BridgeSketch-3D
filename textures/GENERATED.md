@@ -22,11 +22,7 @@ Prompt: Seamless tileable photorealistic PBR base color texture of compacted civ
 
 ## 4K material set
 
-`steel_4k.webp`, `concrete_4k.webp`, and `asphalt_4k.webp` are 4096 × 4096 WebP diffuse maps generated for the 0.4.0 presentation pass. In 0.4.1 the concrete map was replaced by Poly Haven's rough-concrete PBR maps. The steel and concrete generated maps are retained as historical assets; asphalt remains active.
-
-## riprap_diff.webp · riprap_nor.webp · riprap_rough.webp
-
-Procedural, generated on September 26, 2026 with `tmp/make-riprap-texture.py` (NumPy + Pillow, no external source image). Seamless 1024 px tile representing 2 m: about 80 packed angular stones of 200–300 mm, each a convex set of tilted facets on a warped Voronoi layout, with darker soil-filled voids, baked occlusion, OpenGL normal map and roughness map. Used by the stone finish of approach cones and front-of-abutment slopes.
+`steel_4k.webp`, `concrete_4k.webp` and `asphalt_4k.webp` were 4096 × 4096 WebP diffuse maps generated for the 0.4.0 presentation pass. In 0.4.1 the concrete map was replaced by Poly Haven's rough-concrete PBR maps. The steel and concrete maps are kept as historical assets; the asphalt map was replaced in 0.12.0.
 
 ## water-waves.webp (2026-09-26)
 
@@ -38,4 +34,16 @@ Procedural, generated with NumPy + SciPy (no external source image): 8 sawn soft
 
 ## concrete-dark.webp · concrete-dark-normal.webp (2026-12-30)
 
-Procedural, generated with NumPy from this project's own `concrete_4k.webp`: darker and more contrasted tone, board-formed relief, voids and stains. The formwork joints, tie holes and water streaks are drawn by the shader (`modules/materials.mjs`), so they follow the member and not the tile.
+Procedural, generated with NumPy from this project's own `concrete_4k.webp`: darker and more contrasted tone, board-formed relief, voids and stains. The water streaks are drawn by the shader (`modules/materials.mjs`), so they follow the member and not the tile.
+
+## Surfaces made in Blender (2026-12-30, 0.12.0)
+
+Modelled or shaded by script in Blender 5.2, seen from straight above by an orthographic camera and saved as colour and OpenGL normal maps; every tile repeats without a seam. Original work for BridgeSketch 3D, no third-party source.
+
+- `concrete.webp`, `concrete-normal.webp`, `concrete-rough.webp`: smooth cast concrete with small air voids, 2.4 m wide.
+- `weathering-steel.webp`: rust patina, 2.4 m wide, sampled in world metres by the steel shader.
+- `asphalt.webp`, `asphalt-normal.webp`: packed aggregate, 1.5 m wide.
+- `riprap.webp`, `riprap-normal.webp`: angular stones dropped on a plane by the physics engine, 2 m wide.
+- `ground.webp`: short grass, straw and soil, 2.5 m wide.
+- `leaf-spruce.webp`: one spruce branch modelled needle by needle, with alpha.
+- The bank boulders (`modules/boulders.mjs`) were sculpted the same way, 150 triangles each.

@@ -771,7 +771,7 @@ function applyTimeOfDay(hour, flowing = false) {
     materials.asphalt.roughness = rain ? 0.72 : 0.9;
     materials.asphalt.metalness = 0;
     materials.asphalt.envMapIntensity = rain ? 0.8 : 1;
-    materials.concrete.roughness = materials.pierConcrete.roughness = materials.edge.roughness = rain ? 0.62 : 0.88;
+    materials.concrete.roughness = materials.edge.roughness = rain ? 0.62 : 0.88;
   }
   // Stylised atmospheric haze: cool by day, peach at golden hour, deep blue at night (option).
   const radius = scene.userData.radius ?? 120,
@@ -2101,7 +2101,7 @@ async function boot() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.setClearColor(0x000000, 0);
-  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMapping = T.CustomToneMapping; // post.mjs
   renderer.toneMappingExposure = 1.12;
   post = createPost(renderer);
   // Draw calls and triangles are counted for the whole frame: shadow, reflection and main passes.
@@ -3120,6 +3120,12 @@ $('export-glb').onclick = async () => {
     waterMaterial = new T.MeshStandardMaterial({ color: '#1f5059', roughness: 0.12 });
     const shadows = [];
     copy.traverse(o => {
+      // 0.12.0: a value per instance of the meadow, not per vertex: Blender refused the file.
+      if (o.geometry?.attributes.grassRank) {
+        o.geometry = o.geometry.clone();
+        o.geometry.deleteAttribute('grassRank');
+        o.geometry.userData = {}; // the levels of detail refer to each other: not JSON
+      }
       if (o.material?.isShaderMaterial || o.material?.userData.water) o.material = waterMaterial;
       if (o.isMesh && !Array.isArray(o.material)) o.material = exportMaterial(o.material, vehicleMaterials) ?? o.material;
       if (o.name === 'Contact shadow' || o.material?.name === 'Contact shadow') shadows.push(o);

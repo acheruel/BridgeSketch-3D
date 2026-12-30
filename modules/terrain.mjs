@@ -11,6 +11,7 @@ import { tuftGeometry, flowerGeometry, scatterMeadow, grassBudget, grassKinds, m
 import { buildMist } from './mist.mjs';
 import { horizonData } from './horizon.mjs';
 import { addShrubs, addTrees } from './trees.mjs';
+import { boulder, boulders } from './boulders.mjs';
 import { effectiveQuality, renderSettings } from './quality.mjs';
 import { buriedHalf, isBuried, RAIL_BED, slopedWings } from './geometry.mjs';
 import { buildBuildings, buildRoads, buildSkirt, buildTerrainGeometry, buildWater, demEarth, demFloor, demGround, demKey, demLinks, demSite, inBuilding, roadDistance, scatterForest } from './dem.mjs';
@@ -1320,9 +1321,9 @@ export function addEnvironment(c, m, parent, fills) {
         if (Math.abs(p[0]) < extent / 2 - 1 && Math.abs(p[2]) < halfZ - 1)
           rocks.push({ x: p[0], z: p[2], y: terrainHeight(p[0], p[2]), s: 0.2 + rng() * 0.5, r: rng() * 6 });
       }
-  instanced(new T.DodecahedronGeometry(1, 0), c.terrainMode === 'snow' ? m.snow : m.bankRock, rocks, (d, r) => {
+  for (let shape = 0; shape < boulders.length; shape++) instanced(boulder(shape), c.terrainMode === 'snow' ? m.snow : m.bankRock, rocks.filter((_, k) => k % boulders.length === shape), (d, r) => {
     d.position.set(r.x, r.y, r.z);
-    d.scale.set(r.s, r.s * 0.45, r.s * 0.8);
+    d.scale.set(r.s, r.s * 0.7, r.s * 0.85);
     d.rotation.set(0.2, r.r, 0.15);
   });
   // EZ-Tree species, instanced (trees.mjs); detail follows the render quality.

@@ -55,11 +55,11 @@ export const timberFinishes = { dark: '#6c665d', light: '#cdc1b1' };
 export const timberColours = { dark: '#6f5b48', light: '#a98a63' };
 export const stayColour = c => (c.cableColor === 'white' ? '#d6dad8' : (steelFinishes[c.cableColor] ?? c.cableColor));
 
-// 0.11.0: surface of the concrete, in world metres so that no pattern follows the texture tile: two turned samples of the
-// map, blotches of two sizes, run-off streaks down the vertical faces and, on the supports ('formed'), panel joints every
-// 2.4 m with their tie holes. `aged` strengthens all of it. The water marks of the river come last.
+// 0.11.0: surface of the concrete, in world metres so that no pattern follows the texture tile: two samples of the
+// map, blotches of two sizes and run-off streaks down the vertical faces. `aged` strengthens all of it. The water marks of
+// the river come last. 0.12.0: no joints of formwork panels.
 function concreteShader(mat, { stain, aged }, kind) {
-  mat.customProgramCacheKey = () => 'bridgesketch-concrete-0110-' + kind;
+  mat.customProgramCacheKey = () => 'bridgesketch-concrete-0120-' + kind;
   mat.onBeforeCompile = shader => {
     shader.uniforms.concreteAged = aged;
     if (stain) {
@@ -94,7 +94,7 @@ float upright=1.-smoothstep(.5,.8,abs(wallN.y));
 vec2 faceAt=upright>.5?vec2(abs(wallN.x)>abs(wallN.z)?stainWorld.z:stainWorld.x,stainWorld.y):stainWorld.xz;
 #ifdef USE_MAP
 {
-  vec4 one=texture2D(map,vMapUv),two=texture2D(map,mat2(.8,-.6,.6,.8)*vMapUv*.71+vec2(.37,.61));
+  vec4 one=texture2D(map,vMapUv),two=texture2D(map,vec2(-1.,1.)*vMapUv*.83+vec2(.37,.61));
   one=mix(one,two,smoothstep(.3,.7,stainNoise(faceAt*.55+4.)));
   // the photographed map leans to green: most of its tint goes, the finish gives the colour
   one.rgb=mix(one.rgb,vec3(dot(one.rgb,vec3(.2126,.7152,.0722))),.65);
@@ -116,22 +116,6 @@ vec2 faceAt=upright>.5?vec2(abs(wallN.x)>abs(wallN.z)?stainWorld.z:stainWorld.x,
   // lime bloom under the wet zones, a little warmth in the dirt
   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.35+.012,smoothstep(.7,.95,stainNoise(vec2(faceAt.x*1.7+31.,faceAt.y*.35)))*upright*.35*concreteAged);
   diffuseColor.rgb*=mix(vec3(1.),vec3(1.03,1.,.95),run*concreteAged);
-  ${
-    kind === 'formed'
-      ? `// Panel joints: a fine dark line; on a curved face only the lifts show (the coordinate along it is not a length).
-  vec2 wide=fwidth(faceAt);
-  float flatFace=1.-smoothstep(1.2,2.2,wide.x/max(length(fwidth(stainWorld.xz)),1e-5));
-  vec2 cell=abs(fract(faceAt/2.4)-.5)*2.4,gap=1.2-cell;
-  vec2 line=1.-smoothstep(vec2(.006),vec2(.014)+wide*1.2,gap);
-  line*=.014/(vec2(.014)+wide*.8);
-  float joint=max(line.y,line.x*flatFace)*upright;
-  vec2 tie=abs(fract(faceAt/1.2)-.5)*1.2;
-  float hole=(1.-smoothstep(.014,.022+max(wide.x,wide.y),length(tie)))*flatFace*upright*step(max(wide.x,wide.y),.05);
-  diffuseColor.rgb*=1.-.55*joint-.6*hole;
-  // each panel has its own shade
-  diffuseColor.rgb*=1.+(stainHash(floor(faceAt/2.4+.5)+floor(wallN.xz*3.))-.5)*mix(.05,.13,concreteAged)*upright*flatFace;`
-      : ''
-  }
 }
 ${
   stain
@@ -205,22 +189,23 @@ export function makeMaterials(onLoad = () => {}) {
       return t;
     };
     for (const [key, file, size, normal] of [
-      ['asphalt', 'asphalt_4k.webp', 4.5, 'asphalt_01_nor_gl.webp'],
-      ['concrete', 'rough_concrete_diff_1k.jpg', 1.2, 'rough_concrete_nor_gl_1k.jpg'],
-      ['grass', 'meadow-v2.webp', 1.6, ''],
+      ['asphalt', 'asphalt.webp', 1.5, 'asphalt-normal.webp'],
+      ['concrete', 'concrete.webp', 1.2, 'concrete-normal.webp'],
+      ['grass', 'ground.webp', 1.6, ''],
     ]) {
       m[key].map = load(file, true);
-      m[key].color.set(key === 'grass' ? '#ab9caa' /* 0.7.1: darker, olive grass: with the meadow texture it renders close to the grass of the satellite imagery (about rgb 90 101 64); was #dce7c9 */ : key === 'concrete' ? '#f0f0ed' : '#687176');
+      m[key].color.set(key === 'grass' ? '#ab9caa' /* 0.7.1: darker, olive grass: with its texture it renders close to the grass of the satellite imagery (about rgb 90 101 64); was #dce7c9 */ : key === 'concrete' ? '#f0f0ed' : '#687176');
       m[key].userData.textureMetres = size;
       if (normal) {
         m[key].normalMap = load(normal);
-        m[key].normalScale.setScalar(key === 'asphalt' ? 0.32 : 0.32);
+        m[key].normalScale.setScalar(key === 'asphalt' ? 0.8 : 1);
       }
     }
-    m.concrete.roughnessMap = load('rough_concrete_rough_1k.jpg');
-    // 0.11.0: the dark finish has its own maps, 2.4 m wide (the coordinates of the meshes are in tiles of 1.2 m); they are
-    // loaded when it is chosen (concreteMaps).
-    const plain = { map: m.concrete.map, normalMap: m.concrete.normalMap, scale: 0.32 };
+    m.concrete.roughnessMap = load('concrete-rough.webp');
+    // The maps are 2.4 m wide (the coordinates of the meshes are in tiles of 1.2 m). 0.11.0: the dark finish has its own;
+    // they are loaded when it is chosen.
+    for (const t of [m.concrete.map, m.concrete.normalMap, m.concrete.roughnessMap]) t.repeat.setScalar(0.5);
+    const plain = { map: m.concrete.map, normalMap: m.concrete.normalMap, scale: 1 };
     let dark = null;
     m.concrete.userData.maps = aged => {
       if (!aged) return plain;
@@ -232,10 +217,8 @@ export function makeMaterials(onLoad = () => {}) {
       return dark;
     };
     // Riprap: packed 200–300 mm angular stones; one 1024 px tile covers 2 m.
-    m.stone.map = load('riprap_diff.webp', true);
-    m.stone.normalMap = load('riprap_nor.webp');
-    m.stone.roughnessMap = load('riprap_rough.webp');
-    m.stone.normalScale.setScalar(0.8);
+    m.stone.map = load('riprap.webp', true);
+    m.stone.normalMap = load('riprap-normal.webp');
     m.stone.userData.textureMetres = 2;
     m.timber.map = load('timber-color.webp', true);
     m.timber.normalMap = load('timber-normal.webp');
@@ -243,7 +226,7 @@ export function makeMaterials(onLoad = () => {}) {
     m.edge.map = m.concrete.map;
     m.edge.normalMap = m.concrete.normalMap;
     m.edge.roughnessMap = m.concrete.roughnessMap;
-    m.edge.normalScale.setScalar(0.32);
+    m.edge.normalScale.setScalar(1);
     m.edge.color.set('#f9f8f4');
     m.edge.userData.textureMetres = 1.2;
     // Painted steel uses the selected sRGB colour directly; a dark diffuse map hid the finishes.
@@ -269,7 +252,7 @@ export function makeMaterials(onLoad = () => {}) {
       }
     }
     m.building.map = m.concrete.map.clone();
-    m.building.map.repeat.set(3, 3);
+    m.building.map.repeat.set(1.5, 1.5);
     m.building.color.set('#c6c0b4');
     m.glass.color.set('#546774');
     m.glass.roughness = 0.22;
@@ -321,7 +304,7 @@ float meadowNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(
       .replace(
         '#include <map_fragment>',
         `#ifdef USE_MAP
-vec2 grassUV=meadowPosition.xz/4.;
+vec2 grassUV=meadowPosition.xz/2.5;
 vec4 grassA=texture2D(map,grassUV),grassB=texture2D(map,mat2(.8,-.6,.6,.8)*grassUV+vec2(17.3,9.7));
 diffuseColor*=mix(grassA,grassB,smoothstep(.25,.75,meadowNoise(meadowPosition.xz*.16)));
 #endif`,
@@ -410,7 +393,7 @@ float soilNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mi
   // Bank boulders: weathered grey stone, darker than the old sand tone that read as white dots.
   m.bankRock = material('#8a857b', 0.92);
   // 0.10.0: darker albedo and drifts with relief: under the noon sun the snow clipped to flat white.
-  m.snow = material('#7f8993', 1);
+  m.snow = material('#848a90', 1); // 0.12.0: less blue, the new tone curve keeps the tint
   m.snow.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 snowPosition;')
@@ -459,6 +442,7 @@ if(snowFar>0.){
   // Weathering is sampled in metres; painted finishes keep their selected colour.
   // Interior girders use m.steel; fascia (edge) girders may take their own finish (m.steelFascia).
   m.steelFascia = material('#64707a', 0.7, 0.5);
+  const patinaMap = { value: null }; // 0.12.0: weathering steel (textures/weathering-steel.webp), 2.4 m wide
   m.steelTower = material('#64707a', 0.7, 0.5); // 0.11.0: steel towers, in the open
   for (const steel of [m.steel, m.steelFascia, m.steelTower]) {
   steel.userData.weathered = { value: 0 };
@@ -469,25 +453,30 @@ if(snowFar>0.){
   steel.userData.occlusion = { value: steel === m.steelTower ? 1 : 0.5 };
   steel.onBeforeCompile = shader => {
     shader.uniforms.weathered = steel.userData.weathered;
+    shader.uniforms.patinaMap = patinaMap;
     shader.uniforms.deckOcclusion = steel.userData.occlusion;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 steelPosition;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 steelPosition;varying vec3 steelNormal;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nsteelPosition=(modelMatrix*vec4(transformed,1.)).xyz;',
+        '#include <begin_vertex>\nsteelPosition=(modelMatrix*vec4(transformed,1.)).xyz;steelNormal=mat3(modelMatrix)*objectNormal;',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform float weathered,deckOcclusion;varying vec3 steelPosition;
+uniform float weathered,deckOcclusion;varying vec3 steelPosition;varying vec3 steelNormal;uniform sampler2D patinaMap;
 float steelHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float steelNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(steelHash(i),steelHash(i+vec3(1,0,0)),f.x),mix(steelHash(i+vec3(0,1,0)),steelHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(steelHash(i+vec3(0,0,1)),steelHash(i+vec3(1,0,1)),f.x),mix(steelHash(i+vec3(0,1,1)),steelHash(i+vec3(1,1,1)),f.x),f.y),f.z);}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-float patina=steelNoise(steelPosition*vec3(2.,.42,2.));float rustGrain=steelNoise(steelPosition*35.);vec3 weathering=mix(vec3(.55,.40,.31),vec3(1.13,.94,.68),patina)*(.91+.18*rustGrain);diffuseColor.rgb*=mix(vec3(1.),weathering,weathered);
+float patina=steelNoise(steelPosition*vec3(2.,.42,2.));
+// 0.12.0: rust from the texture, in metres along the face; two samples of different size hide the repetition.
+vec3 an=abs(normalize(steelNormal));vec2 sf=(an.y>.7?steelPosition.xz:vec2(an.x>an.z?steelPosition.z:steelPosition.x,steelPosition.y))/2.4;
+vec3 rust=mix(texture2D(patinaMap,sf).rgb,texture2D(patinaMap,sf*vec2(-.61,.61)+.37).rgb,smoothstep(.35,.65,steelNoise(steelPosition*.7)));
+diffuseColor.rgb=mix(diffuseColor.rgb,rust*mix(.8,1.2,patina),weathered);
 // Painted finishes in service: slightly chalked (less chroma), faint dust mottling, darker grime on the lower parts.
 float painted=1.-weathered,dust=steelNoise(steelPosition*vec3(.7,2.4,.7));
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))),.14*painted);
@@ -532,6 +521,11 @@ diffuseColor.rgb*=mix(1.,.9+.12*dust,painted);`,
     m.leavesSnow[leaf] = prepareLeafMaterial(material(tint, 0.82), 'snow', { green });
     m.leavesFall[leaf] = prepareLeafMaterial(material('#ffffff', 0.8), 'fall');
   }
+  // 0.12.0: white spruce, green all year; the vertex colours darken the inside of the crown.
+  for (const [set, season] of [[m.leaves, 'summer'], [m.leavesSnow, 'snow'], [m.leavesFall, 'summer']]) {
+    set.spruce = prepareLeafMaterial(material('#ffffff', 0.85), season, { spruce: true });
+    set.spruce.vertexColors = true;
+  }
   // Foliage clumps and understory shrubs (0.6.2): dense foliage cards, a touch darker than the twigs (inner crown).
   m.clumps = prepareLeafMaterial(material('#f2f7ea', 0.85));
   m.clumpsSnow = prepareLeafMaterial(material('#f2f7ea', 0.85), 'snow');
@@ -553,9 +547,11 @@ diffuseColor.rgb*=mix(1.,.9+.12*dust,painted);`,
     for (const leaf of Object.keys(m.leaves))
       m.leaves[leaf].map = m.leavesSnow[leaf].map = m.leavesFall[leaf].map = load(`leaf-${leaf}.webp`);
     m.clumps.map = m.clumpsSnow.map = m.clumpsFall.map = load('foliage-v2.webp');
+    const patina = load('weathering-steel.webp');
+    patina.wrapS = patina.wrapT = T.RepeatWrapping;
+    patina.anisotropy = 8;
+    patinaMap.value = patina;
   }
-  // 0.11.0: concrete of the supports: the same as m.concrete, with the joints and tie holes of its formwork.
-  m.pierConcrete = m.concrete.clone();
   // Pier water marks: a darker wet band and faint algae just above the river level, only on concrete inside the
   // river corridor (piers, not abutments far from the water). Set per scene by buildBridge.
   m.concrete.userData.stain = {
@@ -564,13 +560,11 @@ diffuseColor.rgb*=mix(1.,.9+.12*dust,painted);`,
     along: { value: new T.Vector2(1, 0) },
     half: { value: 0 },
   };
-  // 0.11.0: 1 = weathered (dark) concrete. Shared by the three concretes, like the water marks.
+  // 0.11.0: 1 = weathered (dark) concrete. Shared by both concretes, like the water marks.
   m.edge.userData.aged = m.concrete.userData.aged = { value: 0 };
-  m.pierConcrete.userData = { ...m.concrete.userData };
   concreteShader(m.concrete, m.concrete.userData, 'body');
-  concreteShader(m.pierConcrete, m.concrete.userData, 'formed');
   concreteShader(m.edge, { ...m.concrete.userData, stain: null }, 'edge');
-  for (const mat of [m.concrete, m.pierConcrete, m.edge]) mat.userData.originalColor = mat.color.clone();
+  for (const mat of [m.concrete, m.edge]) mat.userData.originalColor = mat.color.clone();
   // Every lit material receives the moving cloud shadow uniforms.
   for (const value of Object.values(m))
     if (value?.isMaterial) withClouds(value);

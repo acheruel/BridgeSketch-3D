@@ -131,7 +131,6 @@ const SCHEMA_INDEX = { IFC2X3: 0, IFC4: 1, IFC4X3: 2 };
 // Display colours (sRGB) by material key of the BridgeSketch materials.
 const MATERIAL_INFO = {
   concrete: { name: 'Concrete', colour: '#a5a397' },
-  pierConcrete: { name: 'Concrete', colour: '#a5a397' },
   edge: { name: 'Concrete', colour: '#aaa99e' },
   asphalt: { name: 'Asphalt', colour: '#30363a' },
   timber: { name: 'Timber', colour: '#a98a63' },
@@ -318,7 +317,7 @@ function colourOf(c, mat, material) {
   if (mat === 'steelFascia') return c.fasciaColor === 'same' ? (steelFinishes[c.steelColor] ?? c.steelColor) : (steelFinishes[c.fasciaColor] ?? c.fasciaColor);
   if (mat === 'timber') return timberColours[c.timberFinish];
   if (mat === 'stay') return stayColour(c);
-  if (mat === 'concrete' || mat === 'pierConcrete' || mat === 'edge') return concreteFinishes[c.concreteFinish] ?? MATERIAL_INFO.concrete.colour;
+  if (mat === 'concrete' || mat === 'edge') return concreteFinishes[c.concreteFinish] ?? MATERIAL_INFO.concrete.colour;
   return MATERIAL_INFO[mat]?.colour ?? (material?.color ? '#' + material.color.getHexString() : '#a5a397');
 }
 

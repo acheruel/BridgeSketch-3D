@@ -161,7 +161,7 @@ export function applyFinishes(cfg, m) {
   // 0.11.0: weathered look and maps of the dark concrete, tone of the timber, colour of the stays.
   const aged = cfg.concreteFinish === 'dark',
     maps = m.concrete.userData.maps?.(aged);
-  for (const mat of [m.concrete, m.pierConcrete, m.edge]) {
+  for (const mat of [m.concrete, m.edge]) {
     if (!mat) continue;
     if (mat.userData.aged) mat.userData.aged.value = aged ? 1 : 0;
     mat.color.set(concreteFinishes[cfg.concreteFinish] ?? mat.userData.originalColor);
@@ -622,7 +622,6 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
         ).name = `Continuous girder ${g + 1}`;
     }
   });
-  // 0.11.0: the supports are cast in panels: their concrete shows the joints of the formwork.
   const supports = m => {
   // 0.6.8: on imported terrain each support stands on its own ground (footing 0.3 m under the lowest carved ground).
   const demEarths = imported ? ss.map((s, j) => supportEarth(c, s, j === 0 || j === ss.length - 1)) : null;
@@ -740,7 +739,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
           Math.min(s, end),
           Math.max(s, end),
           rect(-half + ABUTMENT_SIDE, half - ABUTMENT_SIDE, 0, -1),
-          c.frontSlopeMaterial === 'stone' ? m.stone : c.frontSlopeMaterial === 'concrete' ? m.plainConcrete : m.grass,
+          c.frontSlopeMaterial === 'stone' ? m.stone : c.frontSlopeMaterial === 'concrete' ? m.concrete : m.grass,
           (_, station, v, u) => {
             if (v === 0) return top(station, u);
             if (!groundAt) return earth + 1;
@@ -1249,7 +1248,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
   });
   if (c.structureSystem === 'arch') addArch(c, m, structure, earthLevel, terrainSampler(c));
   };
-  part('supports', () => supports({ ...m, plainConcrete: m.concrete, concrete: m.pierConcrete ?? m.concrete }));
+  part('supports', () => supports(m));
   // Return-wall length behind each abutment corner (also the length of the bridge barrier on the approach).
   const wallLength = (end, side) => {
     const corner = pre.fills.corners.find(p => p.end === end && p.side === side);

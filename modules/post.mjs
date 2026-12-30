@@ -8,6 +8,22 @@
 // them a second time in the composite washed the sky out to a pale grey-white (0.6.1 fix).
 import * as T from 'three';
 
+// 0.12.0: tone curve of the viewer. The levels are those of the ACES curve used before (shade, snow and night keep their
+// brightness), but it is applied to the luminance: ACES bends each channel, which turned the blue of a girder to violet.
+T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  `vec3 CustomToneMapping( vec3 color ) {
+  color *= toneMappingExposure;
+  float l = max(dot(color, vec3(.2126, .7152, .0722)), 1e-5), v = l / .6;
+  float t = clamp((v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081), 0., 1.);
+  // saturation of a print, close to that of ACES: more in the shade, less in the highlights
+  vec3 c = max(mix(vec3(t), max(color, 0.) * t / l, mix(1.4, .5, smoothstep(.02, .85, t))), 0.);
+  float peak = max(c.r, max(c.g, c.b));
+  if (peak > 1.) c = mix(c, vec3(t), (peak - 1.) / max(peak - t, 1e-5));
+  return clamp(c, 0., 1.);
+}`,
+);
+
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 const downsample = new T.ShaderMaterial({
