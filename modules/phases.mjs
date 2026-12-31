@@ -399,8 +399,8 @@ export function buildWorks({ c, model, existing, old, materials }) {
         for (const l of lanes) {
           const roll = trafficRoll(phase, cfg.seed, lane++),
             kind = k => (cfg.trafficMode === 'cyclists' ? 'cyclist' : trafficKind(Math.floor(roll(k * 3 + 101) * 2900), cfg.truckShare));
-          for (const { s, type } of laneFill(-cfg.approach - 17, totalLength(cfg) + cfg.approach + 17, cfg.trafficDensity, kind, roll, 30))
-            vehicle(parent, materials, cfg, s, l.u, type, l.forward, undefined, { path: { min: l.min, max: l.max, lift: 0 }, speed: phase ? Math.min(50, cfg.trafficSpeed) : cfg.trafficSpeed });
+          for (const { s, type } of laneFill(-cfg.approach - 17, totalLength(cfg) + cfg.approach + 17, cfg.trafficMode === 'cyclists' ? (cfg.cyclistDensity * 10) / Math.max(1, lanes.length) : cfg.trafficDensity, kind, roll, 30))
+            vehicle(parent, materials, cfg, s, l.u, type, l.forward, undefined, { path: { min: l.min, max: l.max, lift: 0 }, speed: type === 'cyclist' ? 17 : phase ? Math.min(50, cfg.trafficSpeed) : cfg.trafficSpeed });
         }
       }
       const list = [...(parent.children.find(o => o.name === 'Traffic')?.children ?? [])];

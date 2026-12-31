@@ -89,7 +89,7 @@ import {
 import { barrierRail, bridgeRailing, roadsideGuardrail } from './railings.mjs';
 import { concreteBarrier, edgeWidth, isConcrete, sidewalkProfile, sidewalkTop } from './deck-profiles.mjs';
 import { bracingMember, webOffset, webStiffener } from './steel-details.mjs';
-import { laneFill, positionVehicle, rankSpeed, vehicle } from './traffic.mjs';
+import { RIDE_FILE, laneFill, positionVehicle, rankSpeed, rideLines, sidewalkFiles, vehicle, walkFiles } from './traffic.mjs';
 import { vehicleBodies } from './vehicle-models.mjs';
 import { buildLighting } from './lighting.mjs';
 import { addTrees } from './trees.mjs';
@@ -133,13 +133,22 @@ function addDeckTraffic(deck, m, c, layout, variant, links) {
     end = L + reach + (links?.end ? 1 + links.end.length : 0),
     lanes = layout.laneCenters.length,
     max = Math.max(1, Math.floor(MAX_DECK_VEHICLES / lanes));
-  layout.laneCenters.forEach((u, lane) => {
+  const cycle = c.trafficMode === 'cyclists',
+    centres = cycle ? rideLines(layout.roadMin, layout.roadMax, layout.laneCenters, c.pedestrianDensity > 0) : layout.laneCenters;
+  centres.forEach((u, lane) => {
     const roll = trafficRoll(variant, c.seed, lane),
       kind = k => (c.trafficMode === 'cyclists' ? 'cyclist' : trafficKind(Math.floor(roll(k * 3 + 101) * (c.truckShare === 31 ? 29 : 2900)), c.truckShare)),
       forward = laneForward(c, lane);
     // the lane check of vehicle() is made inside the bridge run (fitAt); a continuation road is placed later (route.ext)
-    for (const { s, type } of laneFill(start, end, c.trafficDensity, kind, roll, max))
-      vehicle(deck, m, c, s, u, type, forward, undefined, { speed: laneSpeed(c, lane, type), fitAt: Math.min(Math.max(s, -c.approach), L + c.approach) });
+    for (const { s, type } of laneFill(start, end, cycle ? (c.cyclistDensity * 10) / lanes : c.trafficDensity, kind, roll, max)) {
+      // 0.13.0: cyclists moved to the edge of a narrow path (rideLines) are outside the lane that vehicle() checks
+      const aside = u !== layout.laneCenters[lane];
+      if (aside && (s < -reach || s > L + reach)) continue;
+      vehicle(deck, m, c, s, u, type, forward, undefined, {
+        speed: laneSpeed(c, lane, type),
+        ...(aside ? { path: { min: layout.roadMin, max: layout.roadMax, lift: 0 } } : { fitAt: Math.min(Math.max(s, -c.approach), L + c.approach) }),
+      });
+    }
   });
 }
 
@@ -372,7 +381,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
     // 0.10.0: over a buried frame, the road of the approaches runs on, on its fill.
     if (buried) {
       addSweep(deck, a, b, rect(-half, half, 0, -0.17), c.laneCount ? m.asphalt : m.concrete).name = 'Wearing surface';
-      if (c.approachBarrier === 'guardrail') for (const side of [-1, 1]) roadsideGuardrail(deck, m, c, a, b, side * (half - 0.05));
+      if (c.approachBarrier === 'guardrail') for (const side of [-1, 1]) roadsideGuardrail(deck, m, c, a, b, side * (half - 0.05), undefined, [false, false]);
       addMarkings(a, b);
       return;
     }
@@ -575,29 +584,42 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
         }
     }
   });
-  const buildRiders = () => c.spans.forEach((span, i) => {
-    const [a, b] = spanEnds(i);
-    if (c.showTraffic) {
-      // 0.9.1: lane traffic is placed by density over the whole run once the approach continuations are known
-      // (addDeckTraffic). 0.6.6: a cyclist rides every sidewalk by default (the right-hand direction on each side).
-      if (c.trafficMode !== 'cyclists')
-        for (const [side, on] of [
-          [-1, pre.layout.left],
-          [1, pre.layout.right],
-        ]) {
-          if (!on) continue;
-          const face = sidewalkFace(side),
-            inner = face + side * (c.sidewalkRailing === '301' ? 0 : 0.1) + side * 0.15,
-            outer = side * (half - edgeWidth(side < 0 ? c.leftRailing : c.rightRailing)) - side * 0.15,
-            [min, max] = [inner, outer].sort((p, q) => p - q);
-          if (max - min < 0.9) continue;
-          const u = (min + max) / 2;
-          vehicle(deck, m, c, a + (b - a) * (side < 0 ? 0.25 : 0.75), u, 'cyclist', side > 0, undefined, {
-            path: { min, max, lift: sidewalkAt(side, u) },
+  // 0.13.0: pedestrians and cyclists of the sidewalks and of a footbridge, by density over the whole run. walkFiles and
+  // sidewalkFiles (traffic.mjs) give each file its own strip of the path.
+  const buildPeople = () => {
+    if (!c.showTraffic) return;
+    const start = -c.approach - 17,
+      end = totalLength(c) + c.approach + 17;
+    const fill = (files, type, density, min, max, lift, salt, cap) =>
+      files.forEach(({ u, forward }, i) => {
+        const roll = trafficRoll(variant, c.seed, salt + i);
+        for (const { s } of laneFill(start, end, Math.min(density * 10, (cap * 1000) / (end - start)) / files.length, () => type, roll, Infinity, type === 'pedestrian' ? 0.5 : 3))
+          vehicle(deck, m, c, s, u, type, forward, undefined, {
+            path: { min, max, lift: lift(u) },
+            speed: type === 'cyclist' ? 17 : 4.5 + 0.35 * i,
           });
-        }
+      });
+    if (c.trafficMode === 'cyclists') {
+      const { roadMin, roadMax, laneCenters } = pre.layout,
+        bikes = c.cyclistDensity > 0 ? rideLines(roadMin, roadMax, laneCenters, c.pedestrianDensity > 0).map(u => ({ u })) : [];
+      if (c.pedestrianDensity > 0)
+        fill(walkFiles(roadMin + 0.05, roadMax - 0.05, bikes, bikes.map(({ u }) => [u - Math.max(RIDE_FILE, c.laneWidth) / 2, u + Math.max(RIDE_FILE, c.laneWidth) / 2])), 'pedestrian', c.pedestrianDensity, roadMin, roadMax, () => 0, 40, 90);
+      return;
     }
-  });
+    for (const [side, on] of [
+      [-1, pre.layout.left],
+      [1, pre.layout.right],
+    ]) {
+      if (!on) continue;
+      const inner = sidewalkFace(side) + side * (c.sidewalkRailing === '301' ? 0 : 0.1) + side * 0.1,
+        outer = side * (half - edgeWidth(side < 0 ? c.leftRailing : c.rightRailing)) - side * 0.05,
+        [min, max] = [inner, outer].sort((p, q) => p - q),
+        { rides, walks } = sidewalkFiles(min, max, side, c.pedestrianDensity > 0, c.cyclistDensity > 0),
+        lift = u => sidewalkAt(side, u);
+      fill(rides, 'cyclist', c.cyclistDensity, min, max, lift, 50 + side * 5, 40);
+      fill(walks, 'pedestrian', c.pedestrianDensity, min, max, lift, 60 + side * 5, 60);
+    }
+  };
   medianTrees.push(...part('deck', planting(buildDeck)));
   part('girders', () => {
   if (buried) return addBuriedSlab(c, m, structure);
@@ -1354,7 +1376,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
       const [r0, r1] = start ? [a, Math.max(a, w)] : [Math.min(b, w), b];
       if (r1 - r0 < 0.05) continue;
       if (wBeam(side))
-        roadsideGuardrail(deck, m, c, r0, r1, side * (half - 0.05));
+        roadsideGuardrail(deck, m, c, r0, r1, side * (half - 0.05), undefined, [start && !continues, !start && !continues]);
       else if (approachType(side))
         addBarrier(r0, r1, side * half, side, approachType(side), raised, undefined, {
           origin: L / 2,
@@ -1431,7 +1453,7 @@ export function buildBridge(cfg, m, { batch = true, site = true, lights = site, 
     lighting.setOn(false);
   }
   part('traffic', () => {
-    buildRiders();
+    buildPeople();
     addDeckTraffic(deck, m, c, pre.layout, variant, links?.any ? links : null);
   }, links?.any ? (links.id ??= ++linkCount) : '');
   if (parts) {
@@ -1536,7 +1558,7 @@ export const BRIDGE_GROUND = ['Approach fills', 'Road links', 'Median trees'];
 function finishGroups({ deck, structure, haunches, setting }) {
   for (const group of [deck, setting])
     for (const vehicle of group.children.find(o => o.name === 'Traffic')?.children ?? []) {
-      if (vehicle.userData.route.type === 'cyclist' || vehicle.userData.route.type === 'train') batchMeshes(vehicle);
+      if (['cyclist', 'pedestrian', 'train'].includes(vehicle.userData.route.type)) batchMeshes(vehicle);
       else mergeVehicle(vehicle);
       setWheelSpeed(vehicle, vehicle.userData.route.speed ?? 30);
     }
@@ -1617,7 +1639,7 @@ export function disposeModel(model) {
     o.userData.mist?.dispose(); // 0.8.0: baked textures of the mist
     // Cached EZ-Tree geometries are shared between rebuilds.
     if (o.geometry && !o.userData.sharedGeometry) geometries.add(o.geometry);
-    o.customDepthMaterial?.dispose();
+    if (!o.customDepthMaterial?.userData.shared) o.customDepthMaterial?.dispose(); // people keep theirs
     if (o.isInstancedMesh) o.dispose();
     if (o.material?.userData.ownedMaterial) materials.add(o.material);
   });

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { VEHICLE_BUILDERS, VEHICLE_SPECS, buildTractor } from './car-models.mjs';
+import { createPerson } from './people.mjs';
 import { bodyMesh, hasBody, isBody, setBodyLights, setBodySpeed, vehicleBodies, wheelClock } from './vehicle-models.mjs';
 export { wheelClock } from './vehicle-models.mjs';
 
@@ -239,6 +240,7 @@ const cyclistFinishes = {
 const templates = new Map();
 
 export function vehicleDimensions(type) {
+  if (type === 'pedestrian') return { length: 0.8, width: 0.6, height: 1.8, halfLength: 0.4, halfWidth: 0.34 };
   if (type === 'cyclist') return { length: 1.75, width: 0.68, height: 1.8, halfLength: 0.95, halfWidth: 0.37 };
   const d =
     type === 'double' ? { length: DOUBLE_LENGTH, width: 2.6, height: DOUBLE.height } : VEHICLE_SPECS[type === 'car' ? 'sedan' : type];
@@ -438,8 +440,13 @@ function realVehicle(type, paint, materials, pick) {
   return group;
 }
 
-export function createVehicleModel(type, paintMaterial, materials = {}, pick = 0) {
-  if (type === 'cyclist') return createCyclistModel(paintMaterial);
+export function createVehicleModel(type, paintMaterial, materials = {}, pick = 0, seed = Math.floor(pick * 9973)) {
+  if (type === 'cyclist' || type === 'pedestrian') {
+    // 0.13.0: realistic people (people.mjs); the procedural cyclist stands in until they are loaded.
+    const person = createPerson(type === 'cyclist' ? 'rider' : 'walker', salt => vehicleRandom(seed, salt));
+    if (person) person.userData = { ...vehicleDimensions(type), units: 'metres', forwardAxis: '+X' };
+    return person ?? (type === 'cyclist' ? createCyclistModel(paintMaterial) : null);
+  }
   const real = realVehicle(type === 'car' ? 'sedan' : type, paintMaterial ?? finishes.paint, materials, pick);
   if (real) return real;
   if (type === 'bus') type = 'truck';

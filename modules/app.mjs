@@ -78,6 +78,7 @@ import { makeWeather } from './weather.mjs';
 import { makeAmbient } from './ambient.mjs';
 import { setVehicleLights } from './vehicles.mjs';
 import { exportMaterial, loadVehicles } from './vehicle-models.mjs';
+import { exportPerson, loadPeople } from './people.mjs';
 import { grassUniforms } from './grass.mjs';
 import { createPost } from './post.mjs';
 import { cloudShadow, concreteFinishes, stayColour, timberColours } from './materials.mjs';
@@ -2191,7 +2192,7 @@ async function boot() {
   await new Promise(requestAnimationFrame);
   // 0.12.0: the realistic vehicles (2 MB) come with the first model; on a slow connection the procedural ones stand in
   // until they arrive.
-  const vehicles = loadVehicles();
+  const vehicles = Promise.all([loadVehicles(), loadPeople()]).then(all => all.some(Boolean));
   if (!(await Promise.race([vehicles.then(() => true), new Promise(done => setTimeout(done, config.showTraffic ? 6000 : 0, false))])))
     vehicles.then(loaded => loaded && update(config, { noHistory: true }));
   await update(config, { refresh: true, resetCamera: true });
@@ -3119,7 +3120,9 @@ $('export-glb').onclick = async () => {
     if (setting) setting.visible = true;
     waterMaterial = new T.MeshStandardMaterial({ color: '#1f5059', roughness: 0.12 });
     const shadows = [];
+    copy.updateMatrixWorld(true);
     copy.traverse(o => {
+      if (o.isMesh && !Array.isArray(o.material) && exportPerson(o, vehicleMaterials)) return;
       // 0.12.0: a value per instance of the meadow, not per vertex: Blender refused the file.
       if (o.geometry?.attributes.grassRank) {
         o.geometry = o.geometry.clone();
@@ -3140,7 +3143,7 @@ $('export-glb').onclick = async () => {
   } finally {
     waterMaterial?.dispose();
     for (const m of vehicleMaterials.values()) {
-      m.map.dispose();
+      m.map?.dispose();
       m.dispose();
     }
     button.disabled = false;

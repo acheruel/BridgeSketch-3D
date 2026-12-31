@@ -21,7 +21,7 @@ Both source pages mark the textures as [CC0 1.0](https://creativecommons.org/pub
 ## 2026-09-27 additions
 
 - `bark-color.webp`, `bark-normal.webp`: ambientCG bark (CC0), resized from the set bundled with EZ-Tree.
-- `leaf-oak.webp`, `leaf-ash.webp`, `leaf-aspen.webp`: EZ-Tree leaf cards (MIT, Daniel Greenheck, https://github.com/dgreenheck/ez-tree), resized.
+- `leaf-oak.webp`, `leaf-ash.webp`, `leaf-aspen.webp`: made in Blender for this project since 0.13.0, see `GENERATED.md` (before: EZ-Tree leaf cards).
 - `ballast.webp`: procedural crushed-stone texture generated for BridgeSketch 3D (NumPy Voronoi), no third-party source.
 - Tree generator code: `vendor/ez-tree/` (MIT, see `vendor/ez-tree/LICENSE.txt`), imports adapted for offline ES modules.
 - Starfield (sky.mjs): approach and blackbody colour formula adapted from CK42BB/procedural-stars-threejs (MIT, © 2026 Kingsley); written for BridgeSketch 3D, no assets copied.

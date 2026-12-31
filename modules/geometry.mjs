@@ -52,6 +52,9 @@ export const defaults = {
   trafficDensity: 15,
   // 0.10.0: share of trucks and road trains in the traffic (%); 31 = the mix of the earlier versions.
   truckShare: 31,
+  // 0.13.0: people per 100 m of sidewalk or footbridge.
+  pedestrianDensity: 4,
+  cyclistDensity: 1.5,
   waterStyle: 'glossy',
   skyMode: 'clouds',
   // 0.6.7: Medium (balanced) by default for every example; the atmospheric haze option is gone.
@@ -474,6 +477,9 @@ export function validate(raw) {
     .slice(0, 60);
   if (!Object.hasOwn(raw, 'leftRailing')) c.leftRailing = c.barrierType === 'steel' ? '210A' : '201';
   if (!Object.hasOwn(raw, 'rightRailing')) c.rightRailing = c.barrierType === 'steel' ? '210A' : '201';
+  // 0.13.0: before, the traffic density (per km and lane) also set the cyclists of a footbridge.
+  if (c.trafficMode === 'cyclists' && !Object.hasOwn(raw, 'cyclistDensity') && Number.isFinite(c.trafficDensity) && Number.isFinite(c.laneCount))
+    c.cyclistDensity = Math.min(15, Math.round(c.trafficDensity * Math.max(1, c.laneCount)) / 10);
   // Earlier files: generic concrete barrier → Type 201 at the edge, Type 301 in front of a sidewalk.
   if (c.leftRailing === 'concrete') c.leftRailing = '201';
   if (c.rightRailing === 'concrete') c.rightRailing = '201';
@@ -551,6 +557,8 @@ export function validate(raw) {
     trafficSpeed: [10, 120],
     trafficDensity: [0, 40],
     truckShare: [0, 100],
+    pedestrianDensity: [0, 40],
+    cyclistDensity: [0, 15],
     laneCount: [0, 8],
     sidewalkWidth: [0.5, 6],
     boxTopWidth: [0.8, 15],

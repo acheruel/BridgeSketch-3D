@@ -175,6 +175,7 @@ export function makeMaterials(onLoad = () => {}) {
     glass: material('#9fd6df', 0.25, 0.2),
     wheel: material('#20292d', 0.9),
   };
+  m.guardrail.roughnessMap = m.guardrail.map = galvanisedSpangle();
   m.concrete.userData.chamfer = m.edge.userData.chamfer = true;
   ['#23577e', '#b93632', '#e5e8e6', '#34464b', '#c9a34e', '#42785e', '#776a8b'].forEach(
     (color, i) => (m['paint' + i] = material(color, 0.32, 0.28)),
@@ -570,4 +571,31 @@ diffuseColor.rgb*=mix(1.,.9+.12*dust,painted);`,
     if (value?.isMaterial) withClouds(value);
     else if (value && typeof value === 'object') for (const v of Object.values(value)) if (v?.isMaterial) withClouds(v);
   return m;
+}
+
+// Hot-dip galvanising: tileable spangle (Voronoi cells), 128 px for 0.3 m; green = roughness, also a faint tint.
+let spangle;
+function galvanisedSpangle() {
+  if (spangle) return spangle;
+  const n = 128, data = new Uint8Array(n * n * 4), seeds = [];
+  let r = 7;
+  const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 260; k++) seeds.push([rnd() * n, rnd() * n, rnd()]);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      let best = 1e9, v = 0;
+      for (const [sx, sy, sv] of seeds) {
+        const dx = Math.abs(x - sx), dy = Math.abs(y - sy), d = Math.min(dx, n - dx) ** 2 + Math.min(dy, n - dy) ** 2;
+        if (d < best) (best = d), (v = sv);
+      }
+      data.set([230 + v * 25, 230 + v * 25, 231 + v * 24, 255], (y * n + x) * 4);
+    }
+  spangle = new T.DataTexture(data, n, n);
+  spangle.wrapS = spangle.wrapT = T.RepeatWrapping;
+  spangle.magFilter = T.LinearFilter;
+  spangle.minFilter = T.LinearMipmapLinearFilter;
+  spangle.generateMipmaps = true;
+  spangle.anisotropy = 8;
+  spangle.needsUpdate = true;
+  return spangle;
 }

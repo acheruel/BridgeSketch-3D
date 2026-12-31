@@ -36,13 +36,15 @@ export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = 
   // Deterministic per-vehicle identity: curated paint (mostly white / black / grey / silver), small size variety,
   // occasional roof box or rack. All geometry and materials are shared between vehicles.
   const n = Math.floor(s * 3 + u * 7 + c.seed),
-    group = createVehicleModel(type, vehiclePaint(n, type), m, vehicleRandom(n, 6));
+    group = createVehicleModel(type, vehiclePaint(n, type), m, vehicleRandom(n, 6), n);
+  if (!group) return; // pedestrians not loaded
   if (['sedan', 'suv', 'hatchback', 'pickup', 'van'].includes(type)) {
     const lateral = 0.99 + 0.025 * vehicleRandom(n, 2);
     group.scale.set(lateral, 0.965 + 0.065 * vehicleRandom(n, 3), lateral);
     addRoofAccessory(group, type, vehicleRandom(n, 4));
   }
-  if (type !== 'train') group.add(createContactShadow(group.userData.length ?? dimensions.length, dimensions.width));
+  if (type === 'pedestrian') group.add(createContactShadow(0.15, 0.1));
+  else if (type !== 'train') group.add(createContactShadow(group.userData.length ?? dimensions.length, dimensions.width));
   const route = {
     s,
     u,
@@ -72,7 +74,8 @@ export function vehicle(parent, m, c, s, u, type, forward = true, road, extra = 
 // 0.9.1: one lane of the run [start, end] filled at `density` vehicles per km: about evenly spaced (±25 %), never closer
 // than their half lengths + 4 m, across the wrap from the last vehicle back to the first too (equal speeds in a lane
 // keep these gaps). kind(k) gives the type of the k-th vehicle, roll(n) a number in [0, 1).
-export function laneFill(start, end, density, kind, roll, max = Infinity) {
+// 0.13.0: `room` between two people of a file is shorter than the 4 m between vehicles.
+export function laneFill(start, end, density, kind, roll, max = Infinity, room = 4) {
   const out = [];
   if (!(density > 0) || !(end - start > 12)) return out;
   const gap = 1000 / density,
@@ -82,9 +85,9 @@ export function laneFill(start, end, density, kind, roll, max = Infinity) {
     const type = kind(k),
       h = half(type),
       prev = out.at(-1);
-    if (prev) s = Math.max(s, prev.s + prev.h + h + 4);
+    if (prev) s = Math.max(s, prev.s + prev.h + h + room);
     // the wrap: room behind the first vehicle once this one runs past the end of the run
-    if (s + h > end || (out.length && out[0].s - start + (end - s) < out[0].h + h + 4)) break;
+    if (s + h > end || (out.length && out[0].s - start + (end - s) < out[0].h + h + room)) break;
     out.push({ s, type, h });
     s += gap * (0.75 + 0.5 * roll(k + 1));
   }
@@ -92,6 +95,41 @@ export function laneFill(start, end, density, kind, roll, max = Infinity) {
 }
 // 0.9.1: speeds in km/h: the chosen traffic speed on the right-hand lane, +5 km/h for each lane to its left in the
 // same direction (rank 0 = right-hand lane).
+// 0.13.0: files of people across a path [min, max]. Everyone in a file has the same direction and speed, and two files
+// never share any width, so cyclists and pedestrians cannot run into each other whatever their speeds. `bikes`: the
+// files of cyclists already chosen ({ u }), kept clear. A path too narrow for both is left to the pedestrians.
+export const WALK_FILE = 0.72,
+  RIDE_FILE = 0.84;
+export function walkFiles(min, max, bikes = [], prefer = []) {
+  const free = blocks => {
+    let list = [[min, max]];
+    for (const [a, b] of blocks) list = list.flatMap(([p, q]) => (b <= p || a >= q ? [[p, q]] : [[p, a], [b, q]])).filter(([p, q]) => q - p >= WALK_FILE - 1e-6);
+    return list;
+  };
+  // beside the cycle lanes when there is room, otherwise beside the cyclists themselves
+  const taken = bikes.map(b => [b.u - RIDE_FILE / 2, b.u + RIDE_FILE / 2]);
+  let list = free([...taken, ...prefer]);
+  if (!list.length) list = free(taken);
+  return list.flatMap(([p, q]) => {
+    const n = Math.min(3, Math.floor((q - p + 1e-6) / WALK_FILE)),
+      step = (q - p) / n;
+    return Array.from({ length: n }, (_, i) => ({ u: p + step * (i + 0.5), forward: n > 1 ? i >= n / 2 : (p + q) / 2 >= (min + max) / 2 }));
+  });
+}
+// Cyclists of a footbridge [min, max]: on the lane centres, or along the edges when that is what leaves room to walk.
+export function rideLines(min, max, centres, walk) {
+  const lines = centres.map(u => ({ u }));
+  if (!walk || !centres.length || centres.length > 2 || walkFiles(min + 0.05, max - 0.05, lines).length) return centres;
+  const edge = RIDE_FILE / 2 + 0.05;
+  return centres.length === 1 ? [max - edge] : [min + edge, max - edge];
+}
+// Sidewalk [min, max] on side ±1: the cyclists next to the road, the pedestrians next to the outer railing.
+export function sidewalkFiles(min, max, side, walk, ride) {
+  if (ride && walk && max - min < WALK_FILE + RIDE_FILE) ride = false;
+  if (max - min < (ride ? RIDE_FILE : WALK_FILE)) return { rides: [], walks: [] };
+  const rides = ride ? [{ u: !walk ? (min + max) / 2 : side < 0 ? max - RIDE_FILE / 2 : min + RIDE_FILE / 2, forward: side > 0 }] : [];
+  return { rides, walks: walk ? walkFiles(min, max, rides) : [] };
+}
 export const rankSpeed = (c, rank) => (c.trafficSpeed ?? 50) + 5 * rank;
 
 export function positionVehicle(group, c) {

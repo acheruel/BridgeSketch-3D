@@ -46,4 +46,5 @@ Modelled or shaded by script in Blender 5.2, seen from straight above by an orth
 - `riprap.webp`, `riprap-normal.webp`: angular stones dropped on a plane by the physics engine, 2 m wide.
 - `ground.webp`: short grass, straw and soil, 2.5 m wide.
 - `leaf-spruce.webp`: one spruce branch modelled needle by needle, with alpha.
+- `leaf-oak.webp`, `leaf-ash.webp`, `leaf-aspen.webp` (0.13.0): twigs modelled leaf by leaf, with alpha.
 - The bank boulders (`modules/boulders.mjs`) were sculpted the same way, 150 triangles each.

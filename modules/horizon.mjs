@@ -123,6 +123,18 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
     return y + hills(x, z, d) * open(x, z, d, 45);
   };
 
+  // The ring is too coarse for the edge of the water, which it cut in steps: under the river it stays below the water, and
+  // two ribbons of the same grass (see River) draw the banks.
+  const rivers = crossings.filter(o => o.type === 'water'),
+    BANK = d => 9 + d * 0.1,
+    sunk = (x, z, d, y) => {
+      for (const o of rivers) {
+        const along = (x - o.x) * o.dx + (z - o.z) * o.dz,
+          off = Math.abs((x - o.x) * o.nx + (z - o.z) * o.nz - wiggle(along, c)) - o.width / 2;
+        if (off < BANK(d)) y = Math.min(y, o.elevation - 0.6);
+      }
+      return y;
+    };
   // Ring of ground.
   const pos = [],
     index = [],
@@ -135,7 +147,7 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
         x = p[0] + (dx / r) * d,
         z = p[1] + (dz / r) * d;
       // starts under the site, so that no gap shows along the edge
-      const y = d < 0 ? ground(x, z) - 0.35 : height(x, z, d, levels[i]) + (d === 0 ? 0.03 : 0);
+      const y = d < 0 ? ground(x, z) - 0.35 : sunk(x, z, d, height(x, z, d, levels[i]) + (d === 0 ? 0.03 : 0));
       pos.push(x, Number.isFinite(y) ? y : (Number.isFinite(levels[i]) ? levels[i] : middle) - 0.35, z);
       if (j) {
         const a = (j - 1) * n + i,
@@ -232,7 +244,7 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
       };
     for (const dir of [-1, 1]) {
       const from = edgeAt(dir);
-      for (let k = 0, t = from; t < from + REACH; k++, t += k < 40 ? 6 : 14) {
+      for (let k = 0, t = from; t < from + FAR; k++, t += k < 40 ? 6 : k < 90 ? 14 : 40) {
         const along = dir * t,
           first = water.pos.length / 3;
         for (const s of across) {
@@ -252,6 +264,22 @@ export function horizonData(c, { corners, ground, crossings = [], bridges = [], 
               b = first + i;
             water.index.push(a, a + 1, b, a + 1, b + 1, b);
           }
+        // Banks: from under the water to the ground beyond the sunken part of the ring.
+        for (const side of [-1, 1]) {
+          const base = banks.pos.length / 3,
+            far = BANK(Math.max(0, t - from));
+          [-3, 0, 2.5, 6, far + 6, far * 1.7 + 14].forEach((out, i, all) => {
+            const u = side * (o.width / 2 + out) + wiggle(along, c),
+              x = o.x + o.dx * along + o.nx * u,
+              z = o.z + o.dz * along + o.nz * u,
+              y = groundAt(x, z);
+            banks.pos.push(x, i === 0 ? o.elevation - 0.8 : i === 1 ? o.elevation - 0.1 : i === all.length - 1 ? y - 0.3 : Math.max(y, o.elevation + 0.15) + 0.06, z);
+            if (k && i) {
+              const last = base - 2 * all.length;
+              banks.index.push(last + i - 1, last + i, base + i - 1, last + i, base + i, base + i - 1);
+            }
+          });
+        }
       }
     }
   }
@@ -346,6 +374,8 @@ diffuseColor.rgb*=.45+1.1*leaves;`,
     copy.bumpMap = null; // the relief of the grass is not seen this far
     return hazed(copy, source);
   };
+  // The river fades with the land around it; it stopped on a straight line. Same uniforms as the river of the site.
+  const water = hazed(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.06 }), m.water);
   const land = { grass: share(m.grass), snow: share(m.snow) },
     paved = hazed(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })),
     wood = hazed(new T.MeshLambertMaterial({ color: '#ffffff' }), { uuid: 'wood', onBeforeCompile: foliage });
@@ -394,9 +424,10 @@ diffuseColor.rgb*=.45+1.1*leaves;`,
     root,
     // River of the backdrop: left out of the mirrored pass, like the river of the site.
     get waters() {
-      return parts.filter(o => o.material === m.water);
+      return parts.filter(o => o.material === water);
     },
     set(terrain) {
+      water.roughness = m.water.roughness;
       const data = terrain?.userData.horizon ?? null;
       if (data) {
         terrain.updateWorldMatrix(true, false);
@@ -420,7 +451,7 @@ diffuseColor.rgb*=.45+1.1*leaves;`,
       add(new T.Mesh(data.land, turf), -30);
       if (data.banks) add(new T.Mesh(data.banks, turf), -29);
       if (data.paved) add(new T.Mesh(data.paved, paved), -28);
-      if (data.water) add(new T.Mesh(data.water, m.water), 0);
+      if (data.water) add(new T.Mesh(data.water, water), -27);
       const colours = palettes[data.season] ?? palettes.grass,
         firs = data.trees.filter(t => t.t < (snow ? 0.6 : 0.24));
       plant(data.trees.filter(t => t.t >= (snow ? 0.6 : 0.24)), crown, colours, -27);

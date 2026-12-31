@@ -187,7 +187,7 @@ export function prepareLeafMaterial(material, season = 'summer', { green = false
   material.side = T.DoubleSide;
   material.alphaTest = 0.5;
   material.roughness = 0.82;
-  material.customProgramCacheKey = () => 'bridgesketch-leaves-055' + (snow ? '-snow' : fall ? '-fall' : '') + (green ? '-green' : '') + (spruce ? '-spruce' : '');
+  material.customProgramCacheKey = () => 'bridgesketch-leaves-0130' + (snow ? '-snow' : fall ? '-fall' : '') + (green ? '-green' : '') + (spruce ? '-spruce' : '');
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, grassUniforms);
     shader.vertexShader = shader.vertexShader
@@ -228,8 +228,11 @@ uniform vec3 sunDirection,sunColor;uniform float backlight;varying vec3 vLeafWor
   vec2 texel=vMapUv*512.;
   float lod=max(0.,.5*log2(max(dot(dFdx(texel),dFdx(texel)),dot(dFdy(texel),dFdy(texel)))));
   diffuseColor.a*=1.+lod*.3;
+  // Cards seen edge-on drew long streaks through the crowns: they fade out.
+  vec3 card=cross(dFdx(vLeafWorld),dFdy(vLeafWorld));
+  diffuseColor.a*=smoothstep(.04,.3,abs(dot(card,cameraPosition-vLeafWorld))/max(1e-9,length(card)*length(cameraPosition-vLeafWorld)));
 }${fall ? '\ndiffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*2.3;' : ''}${
-  green ? '\ndiffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*vec3(.56,.86,.36);' : ''
+  green ? '\ndiffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*vec3(.7,.87,.33);' : ''
 }
 #endif`,
       )

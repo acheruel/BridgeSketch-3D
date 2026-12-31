@@ -415,6 +415,8 @@
                   <label title="Right-hand lane; each lane to its left runs 5 km/h faster">Traffic speed · km/h<input name="trafficSpeed" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="10" max="120" step="5" /></label
                   ><label title="Vehicles per km in each lane, on the bridge, its approaches and the site roads (0 = none)">Traffic density · veh/km<input name="trafficDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="40" step="1" /></label>
                   <label title="Trucks, tractor-trailers and road trains in the traffic of the bridge">Trucks · %<input name="truckShare" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="100" step="1" /></label>
+                  <label title="People walking per 100 m of sidewalk or footbridge (0 = none)">Pedestrians · per 100 m<input name="pedestrianDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="40" step="1" /></label>
+                  <label title="Cyclists per 100 m of sidewalk or cycle path (0 = none). A sidewalk too narrow for both is left to the pedestrians">Cyclists · per 100 m<input name="cyclistDensity" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num min="0" max="15" step="0.5" /></label>
                 </div>
                 <label title="On from 20:00 to 06:30"
                   >Lighting<select name="lighting">
@@ -1355,6 +1357,12 @@
           atmosphere after Hillaire 2020 (sebh/UnrealEngineSkyAtmosphere, MIT) and Bruneton 2008 (BSD); Preetham sky
           after Tw1ddle/Sky-Shader and the three.js Sky object (MIT); river details after Noniv/web-ocean (MIT).
         </p>
+        <h3>Version 0.13.0</h3>
+        <ul>
+          <li>Pedestrians and new cyclists, animated, on sidewalks and footbridges, each with its own density.</li>
+          <li>Each keeps to its own strip: cyclists never ride through pedestrians.</li>
+          <li>New leaves on the deciduous trees, W-beam guardrails in full profile, river visible up to the horizon.</li>
+        </ul>
         <h3>Version 0.12.0</h3>
         <ul>
           <li>Realistic cars and trucks: 13 textured bodies, Québec plates, lamps lit at night.</li>

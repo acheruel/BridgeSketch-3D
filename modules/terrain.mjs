@@ -694,7 +694,7 @@ function addPrism(parent, mat, o, halfLength, section) {
 // Settings that never move the ground, fills, supports or roads; any other change rescatters the meadow.
 const cosmeticKeys = new Set([
   'version', 'name', 'steelColor', 'fasciaColor', 'barrierType', 'leftRailing', 'rightRailing', 'sidewalkRailing',
-  'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity', 'truckShare',
+  'approachBarrier', 'lighting', 'lightSpacing', 'lightColor', 'lightSides', 'showTraffic', 'movingTraffic', 'trafficSpeed', 'trafficDensity', 'truckShare', 'pedestrianDensity', 'cyclistDensity',
   'waterStyle', 'skyMode', 'renderQuality', 'fog', 'weather', 'background', 'timeOfDay', 'timeFlow', 'trainStyle',
   'options', 'phases', 'centreLine', 'concreteFinish', 'timberFinish', 'cableColor', 'pylonMaterial', 'pylonPierMaterial', 'girderScreens', 'skyModel', 'birds', 'laneDirections',
   // Pier details: the meadow clearance around supports depends only on the support lines.
